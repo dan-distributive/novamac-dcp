@@ -69,7 +69,7 @@ function scaledMax(got, want)
   const host = async (x) => (x instanceof Pair ? { re: await x.re.data(), im: await x.im.data() } : { re: await x.data() });
 
   const byPrim = {}, rows = [];
-  for (let i = 0; i < ir.eqns.length; i++)
+  for (let i = Number(process.env.EQN_START || 0); i < ir.eqns.length; i++)
   {
     const e = ir.eqns[i];
     const vars = [...new Set(e.in.filter((a) => typeof a === 'string'))];
@@ -94,6 +94,8 @@ function scaledMax(got, want)
         worst = Math.max(worst, scaledMax(g.re, A[`${key}_re`].data), scaledMax(g.im ?? [], A[`${key}_im`].data));
       else if (A[key])
         worst = Math.max(worst, scaledMax(g.re, A[key].data));
+      if (process.env.DEBUG_EQN === String(i))
+        console.log(`#${i} out${k} got`, Array.from(g.re.slice(0, 4)), 'want', Array.from((A[key] || A[`${key}_re`]).data.slice(0, 4)), 'len', g.re.length, (A[key] || A[`${key}_re`]).data.length);
     }
     const s = byPrim[e.prim] || (byPrim[e.prim] = { n: 0, nonzero: 0, max: 0, sum: 0 });
     s.n++;

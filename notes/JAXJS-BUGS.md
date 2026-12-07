@@ -51,3 +51,32 @@ there is no exception at the call site. Same for f16.
 `reduce.js` delta-debugs to the smallest set of equations that still fails; `record.js` replays that
 through a proxy of jax-js and writes a standalone script. Locating the jit output's values in the input
 (`repro-hyp.js`) showed the index was `const + runtime`, which pointed at the pad.
+
+## Bug 4: WebGPU codegen emits variable-amount shifts with an i32 shift count
+
+`np.bitwiseRightShift(x, s)` / `np.bitwiseLeftShift(x, s)` with `x` and `s` int32 arrays generates
+`in0[gidx] >> in1[gidx]` in WGSL, which Tint rejects ("no matching overload for operator >> (i32, i32)":
+the shift count must be u32), so the pipeline is invalid and the outputs are garbage. Constant shifts
+are fine (literal). Workaround in js/accurate-math.js: integer floor division by 2^s built exactly from
+a float power of two. Repro: any jitted or eager `bitwiseRightShift` of two int32 arrays on webgpu.
+Upstream report needs Dan's OK.
+
+## Bug 5: DCP fast-hash patch hashes large integer-valued floats like 0 (DCP patch, not upstream)
+
+`FpHash.update` in the DCP bundle hashes a number as an integer when `Number.isInteger(x)`, keeping only
+its low 64 bits (`x >>> 0`, `floor(x / 2^32) | 0`). Every float that is an integer multiple of 2^64,
+including 1e38, 3e38 and FLT_MAX (3.4028235e38), therefore hashes exactly like 0 (-FLT_MAX too). The global simplify cache (`dcpSimplifyCache`), the wasm program cache and the
+WebGPU shader cache are keyed on that hash alone, so once a kernel containing the constant 0 has been
+built, a constant FLT_MAX in the same position comes back as 0, eager or jitted, wasm or WebGPU.
+
+- Repro: eager wasm, `np.broadcastTo(0, [16,16])`, then `np.broadcastTo(3.4028234663852886e+38, [16,16])`
+  returns zeros; so do `np.array([3.4e38])` and `jit(() => broadcastTo(3.4e38))`. In a fresh process,
+  or after `broadcastTo(1, ...)` instead of 0, the values are right. 2^32 and 1e10 are fine (they hash
+  differently from 0); 1e38 is not.
+- Seen in: js/eqn-attr.js on make_log_parts_lambda, equation 905 (`broadcast_in_dim` of FLT_MAX), wrong
+  only when equation 902 (`broadcast_in_dim` of 0) ran first in the same process.
+- Cause: upstream jax-js PR #263 (Dan's) uses `Number.isSafeInteger`; the DCP `fast-hash` patch in
+  ~/DCP/dcp-packages/jax-js-dcp/patches.js:507 kept `Number.isInteger`. Published DCP jax-js packages
+  0.1.30 to 0.1.34 all carry it.
+- Fix: `Number.isSafeInteger(x)` (one word). Tested on a scratch copy of the novamac bundle
+  (repro correct); the shared patch, bundle and published package are not changed (needs Dan's OK).

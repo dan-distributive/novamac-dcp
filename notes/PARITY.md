@@ -81,5 +81,13 @@ So the bar is layered:
 - 2026-12-07. Accurate math inside the kernels (forced inputs, wasm): log prior p99 107 -> 8 eps,
   5.7 -> 1.9; log likelihood 41 -> 33 eps only, so the likelihood's floor has another main source:
   being attributed per equation (js/eqn-attr.js, REPLAY_EQN).
+- 2026-12-07. Claim: eqn-attr's zero result for equation 905 (`broadcast_in_dim` of FLT_MAX) is a
+  harness artefact. Repro: `broadcastTo(0)` then `broadcastTo(3.4e38)` in one process. Result: struck,
+  it is a real jax-js-dcp bug (JAXJS-BUGS.md bug 5): the DCP fast-hash patch hashes 0, +/-FLT_MAX and
+  2^75 alike and the simplify/program caches trust the hash. Impact on the novamac kernels, forced inputs,
+  wasm, accurate math, original vs fixed bundle (`DRIFT_KERNELS=<k> node js/drift.js ... forced wasm`, one
+  process per kernel): output identical for 12 of 13 kernels; make_chunk_runner_single_chain_2 not
+  measured (runs out of memory at a 2.5 GB heap on the laptop, either bundle). So the bug did not touch
+  these recordings, but it can, depending on which kernel compiles first: fix it before trusting runs.
 - Open: XLA flushes subnormal results to zero (its exp has huge "errors" vs truth exactly there); the
   port does not. Matters only if subnormals reach a decision.

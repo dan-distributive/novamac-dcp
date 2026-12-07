@@ -724,7 +724,142 @@ function makeInterpreter(jax, blob)
     }
     return body.outvars.map(read);
   }
-  return { run, RULES, bodyConsts, setHook: (f) => { onEqn = f; } };
+  /**
+   * Runs a top-level body as a sequence of separately jitted segments: maximal runs of equations become
+   * one jitted function each, and every top-level scan becomes a host loop over its jitted body. The
+   * program jax-js compiles is then one scan step instead of all of them unrolled (the chunk runner:
+   * ~25k traced ops instead of ~195k). Same values as run(); slower per call by the host loop dispatch.
+   */
+  const segCache = new WeakMap();
+  function segmentsOf(body)
+  {
+    if (segCache.has(body))
+      return segCache.get(body);
+    const segs = [];
+    let cur = null;
+    for (const e of body.eqns)
+    {
+      if (e.prim === 'scan')
+      {
+        cur = null;
+        segs.push({ scan: e, ins: e.in, outs: e.out.map((o) => o.id) });
+      }
+      else
+      {
+        if (!cur)
+          segs.push(cur = { eqns: [] });
+        cur.eqns.push(e);
+      }
+    }
+    // each jit segment's inputs (vars read, not defined in it) and outputs (vars read after it)
+    const usedAfter = (i) =>
+    {
+      const u = new Set();
+      for (const sg of segs.slice(i + 1))
+        for (const a of sg.scan ? sg.ins : sg.eqns.flatMap((e) => e.in))
+          if (typeof a === 'string')
+            u.add(a);
+      body.outvars.forEach((a) => typeof a === 'string' && u.add(a));
+      return u;
+    };
+    segs.forEach((sg, i) =>
+    {
+      if (sg.scan)
+        return;
+      const defined = new Set(sg.eqns.flatMap((e) => e.out.map((o) => o.id)));
+      const ins = [];
+      for (const e of sg.eqns)
+        for (const a of e.in)
+          if (typeof a === 'string' && !defined.has(a) && !ins.includes(a))
+            ins.push(a);
+      const after = usedAfter(i);
+      const outs = [...defined].filter((id) => after.has(id));
+      sg.ins = ins;
+      sg.outs = outs;
+      const sub = { invars: ins.map((id) => ({ id })), consts: [], eqns: sg.eqns, outvars: outs };
+      sg.fn = jax.jit((...xs) => run(sub, xs, []));
+    });
+    segCache.set(body, segs);
+    return segs;
+  }
+
+  const stepCache = new WeakMap();
+  function hostScan(ins, p)
+  {
+    const body = sub(p.jaxpr);
+    if (!stepCache.has(body))
+      stepCache.set(body, jax.jit((cs, xs) => run(body, xs, cs)));
+    const step = stepCache.get(body);
+    const nc = p.num_consts ?? p.ft_in.__ft__[0], nk = p.num_carry ?? p.ft_in.__ft__[1];
+    const cs = ins.slice(0, nc);
+    let carry = ins.slice(nc, nc + nk);
+    const xs = ins.slice(nc + nk);
+    const ys = [];
+    for (let i = 0; i < p.length; i++)
+    {
+      const t = p.reverse ? p.length - 1 - i : i;
+      const xt = xs.map((x) => core.reshape(core.shrink(x.ref, x.shape.map((d, ax) => (ax === 0 ? [t, t + 1] : [0, d]))), x.shape.slice(1)));
+      const out = step(bodyConsts(body), [...cs.map((c) => c.ref), ...carry, ...xt]);
+      carry = out.slice(0, nk);
+      ys.push(out.slice(nk));
+    }
+    cs.forEach((c) => c.dispose?.());
+    xs.forEach((x) => x.dispose?.());
+    if (p.reverse)
+      ys.reverse();
+    const nY = body.outvars.length - nk;
+    const stacked = [];
+    for (let j = 0; j < nY; j++)
+      stacked.push(np.stack(ys.map((y) => y[j]), 0));
+    return [...carry, ...stacked];
+  }
+
+  function runSegmented(body, inputs, consts)
+  {
+    const segs = segmentsOf(body);
+    const env = new Map();
+    const left = new Map();
+    const bump = (a) => { if (typeof a === 'string') left.set(a, (left.get(a) || 0) + 1); };
+    segs.forEach((sg) => sg.ins.forEach(bump));
+    body.outvars.forEach(bump);
+    const read = (a) =>
+    {
+      if (typeof a !== 'string')
+        return literal(a);
+      const v = env.get(a);
+      if (v === undefined)
+        throw new Error(`unbound ${a}`);
+      const n = left.get(a) - 1;
+      left.set(a, n);
+      if (n > 0)
+        return v.ref;
+      env.delete(a);
+      return v;
+    };
+    body.invars.forEach((v, i) => env.set(v.id, inputs[i]));
+    body.consts.forEach((c, i) => env.set(c.id, consts[i]));
+    for (const v of [...body.invars, ...body.consts])
+      if (!left.get(v.id))
+      {
+        env.get(v.id).dispose?.();
+        env.delete(v.id);
+      }
+    for (const sg of segs)
+    {
+      const xs = sg.ins.map(read);
+      const outs = sg.scan ? hostScan(xs, sg.scan.params) : sg.fn(...xs);
+      sg.outs.forEach((id, i) =>
+      {
+        if (left.get(id))
+          env.set(id, outs[i]);
+        else
+          outs[i].dispose?.();
+      });
+    }
+    return body.outvars.map(read);
+  }
+
+  return { run, runSegmented, RULES, bodyConsts, setHook: (f) => { onEqn = f; } };
 }
 
 /**
@@ -733,11 +868,12 @@ function makeInterpreter(jax, blob)
  */
 function compile(jax, ir, blob, opts = {})
 {
-  const { run } = makeInterpreter(jax, blob);
+  const { run, runSegmented } = makeInterpreter(jax, blob);
   const weights = ir.weights.map((w) => blobArray(jax, blob, w));
   const consts = ir.consts.map((c) => blobArray(jax, blob, c));
-  const inner = (ws, cs, xs) => run(ir, [...ws, ...xs], cs);
-  const jitted = opts.jit === false ? inner : jax.jit(inner);
+  const segment = opts.segment ?? process.env.IR_SEGMENT === '1';
+  const inner = (ws, cs, xs) => (segment ? runSegmented : run)(ir, [...ws, ...xs], cs);
+  const jitted = opts.jit === false || segment ? inner : jax.jit(inner);
   return {
     weights, consts,
     call: (...xs) => jitted(weights.map((w) => w.ref), consts.map((c) => c.ref), xs),

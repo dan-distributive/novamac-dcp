@@ -60,7 +60,7 @@ Times are EST.
   `_src.core` this time; wrappers surviving inside `scan` bodies until the pass recursed).
 - Plan v2 written with a v1 -> v2 table so the blog can show what research changed.
 
-## 4. Build: IR, interpreter, parity (2026-12-07, 02:15 to 03:00)
+## 4. Build: IR, interpreter, parity (2026-12-07, 02:15 to 02:55)
 
 - Dan: "yes execute the plan and only stop if you genuinely get stuck".
 - Claude wrote the IR dumper (`ir_dump.py`, normalised jaxpr as our own JSON plus one weights blob)
@@ -78,6 +78,27 @@ Times are EST.
   for that value. The column index was always `constant + runtime`, which named the pad.
 - 128 px trace with the assumed production U-Net (50 min, JAX CPU): `chunk_runner` (the HMC leapfrog
   scan) is 95% of the time, 16 calls at ~178 s each. That one kernel decides the DCP economics.
+
+## 5. The orchestration port, verified by replay (2026-12-07, 02:55 to 03:12)
+
+- Plan v2 said to port `sample()`'s chunk loop (~330 lines of host numpy around 7 kinds of kernel
+  call) to JS and verify it by replay, rather than run Python in the worker.
+- `tools/replay.py` records a Python run without touching upstream code: it wraps `jax.jit` to log
+  every kernel call (inputs, outputs, order) and uses `sys.settrace` to grab `sample()`'s locals and
+  the sampler's settings at the loop's first line. Two quick re-records found what the capture
+  missed: arrays nested in objects, and settings that are class defaults rather than instance values.
+- Claude wrote `host-prng.js` (JAX's threefry `split`/`uniform` in plain JS) and checked it against
+  JAX before using it: bit-exact first time. That is what lets the JS loop draw the same keys.
+- `chunk-loop.js` is a line-by-line port that calls kernels through a provider. `replay.js` feeds it
+  the recorded outputs and checks each call: kernel identity, order and every input. Result on the
+  first run: 57/57 calls in Python's order, all inputs within 1e-5 (one value differs by 1 ulp:
+  XLA's f32 `exp` vs JS `Math.exp`). The replay also writes the binding of logical calls to kernels.
+- `live.js` then runs the same loop on the IR kernels: on wasm and on WebGPU the run tracks Python
+  to the final log density (32195.8 / 34268.3 in both). A WebGPU-only NaN turned out to be a shader
+  that never compiled: jax-js printed the float 2^63 as an integer literal. One-line patch in our
+  jax-js fork.
+- What this shows for the blog: the costly part of an onboarding is not writing the port, it is
+  knowing the port is right. Replay turns "looks right" into a pass/fail per call.
 
 ## Gotchas found (running list)
 
@@ -103,3 +124,9 @@ Times are EST.
 13. Node 26 makes `globalThis.navigator` read-only: install dawn.node's GPU with `defineProperty`.
 14. jax-js 0.1.28: eager scatter of an offset-0 slice view reads the wrong data; under jit, padding a
     broadcast constant can drop the pad mask (JAXJS-BUGS.md). Both have interpreter workarounds.
+15. Capturing an object's settings with `vars(obj)` misses class-level defaults and properties; use
+    `dir(obj)` and keep the non-callables.
+16. jax 0.12 `jax.random.split` defaults to `jax_threefry_partitionable`: key i is
+    threefry(key, (0, i)), and 32-bit bits are the XOR of the two output words.
+17. jax-js WGSL codegen prints float constants with `toString()`, so 2^63 becomes an integer literal
+    and the shader fails to compile; the failure shows up only as NaN outputs.

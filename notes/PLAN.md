@@ -1,5 +1,15 @@
 # novamac on DCP: proof-of-concept plan
 
+## Status (2026-12-07, 03:12)
+
+- M1-M3 done: 18/18 kernels dumped from the real workload pass parity on WebGPU (notes/parity-16-webgpu.txt).
+- M4 done at 16 px: the chunk loop is ported (js/chunk-loop.js), replay passes 57/57 calls, and the
+  whole loop runs on jax-js wasm and WebGPU with Python's final log densities.
+- Not yet covered by replay: likelihood switching on mid-run, predictor-only ramps, lagging-chain restarts,
+  tabulated Tweedie variance (the 16 px FAST_SETTINGS run does not take those paths).
+- Setup (L1, the 24 pre-loop kernel calls) still runs in Python.
+- Next: M5, 128 px with the assumed production U-Net on WebGPU vs JAX CPU (recording running).
+
 ## v2 (2026-12-07, after research + first normalisation run)
 
 Goal unchanged: one novamac posterior run on synthetic cutouts, executing on a DCP worker via

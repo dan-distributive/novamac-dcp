@@ -137,3 +137,42 @@ So the bar is layered:
 - Open (2026-12-07): in that wasm run chain 2 parts from Python (final log density 217849.4 vs 218518.4,
   positions 4.8e-3 of spread) while chain 1 matches (1.9e-6); same with 0.1.36, and the same seed matched
   both chains on WebGPU. Likely a flipped accept decision on the wasm float path: bisect with drift.js shadow.
+- 2026-12-07. Claim: XLA CPU's pow is libm's (correctly rounded bar rare cases), not a float32 polynomial.
+  Repro: `ACCURATE_MATH=1 OPS=pow node js/op-sweep.js kernels/op-sweep wasm`. Result: confirmed; XLA is 99.4%
+  correctly rounded, max 1 ULP. Fix: pow in float64 on wasm (jax-js supports float64 there; frexp exact,
+  log by the atanh series, exp2 by Taylor, one final rounding): 99.4% bit-identical to XLA (was 76.7%),
+  max 1 ULP (was 4), 100% correctly rounded. WebGPU has no float64 and keeps the float32 version (79.6%).
+  make_log_parts_lambda per equation: pow 0.3 -> 0.0 eps. Off: `globalThis.__novamacPow64 = false`.
+- 2026-12-07. Claim: XLA CPU runs with denormals flushed, in and out. Repro (jax 0.12.1, laptop):
+  jit(x * x) at 1e-20 -> 0; jit(y * 2), y = 1e-40 -> 0; log(1e-40) -> -inf; pow(2, -140) -> 0; op-sweep exp:
+  all 1,973 subnormal truths are 0 in XLA. Result: confirmed. Fix: `ftz` on the outputs of exp, logistic and
+  pow and the inputs of log and pow (accurate-math.js): exp vs XLA max 8,388,326 -> 1 ULP. Elementwise
+  arithmetic elsewhere still keeps subnormals (flushing after every op would cost every kernel); matters only
+  where a product underflows and then reaches a decision. Off: `globalThis.__novamacFtz = false`.
+- 2026-12-07. Claim: XLA fuses the complex multiply into FMAs. Repro: Math.fround emulation of six
+  candidate formulas on equation #507 of make_log_parts_lambda (the fft product, [8,24,13]). Result: confirmed,
+  re = fma(-b, d, ac), im = fma(a, d, bc) match 100% of both parts (plain formulas 80%). Fix: emulated on wasm
+  in float64 (a float32 product is exact there): #507 0.7 -> 0.0 eps.
+- 2026-12-07. Claim: XLA's 3x3 stride-2 conv sums its 9 taps in a fixed SIMD order. Repro: emulation of
+  sequential, reversed, column-major, lane (2/3/4/8) and tree orders, with and without FMA, on equations
+  #495, #702, #859. Result: confirmed only for: row-major taps round-robin into 4 FMA lanes, lanes added
+  (0 + 1) + (2 + 3), then the 9th tap FMA'd: 100% on all three (every sequential order 62-87%). This is the
+  NEON (4-wide) layout on Apple silicon; x86 (the T4) may differ, checked below. Fix: that order in
+  accurate-math.js for 1-in/1-out-feature unpadded convs on wasm: conv 0.9 -> 0.0 eps.
+- 2026-12-07. After the four fixes, make_log_parts_lambda on wasm (`ACCURATE_MATH=1 node js/eqn-attr.js
+  kernels/replay-16-ref64 make_log_parts_lambda wasm`, notes/eqn-attr-logparts-wasm-2.txt): every equation
+  bit-exact with XLA except fft (2.2 eps, 3 equations), div (0.8, opt-in EXACT_DIV) and one exp (0.2).
+  Chunk runner, forced inputs (12 values per output, so the shares move by one value at a time): loglik p99
+  7.5 -> 7.0 eps, accept_prob_nuis bit-exact 83 -> 92%. 16 px live wasm: final positions vs Python 3.8e-6 /
+  4.5e-6 -> 2.4e-6 / 1.9e-6 of each chain's spread, same decisions, wall 68.6 -> 76.1 s (laptop).
+- 2026-12-07. Claim: the float64 path is wasm only. Repro: `ACCURATE_MATH=1 OPS=pow node js/op-sweep.js
+  kernels/op-sweep webgpu`. Result: struck at first: inside jax.jit the arguments are tracers with no
+  `.device`, so the `x.device !== 'webgpu'` test passed and WebGPU got a float64 kernel ("Unsupported dtype
+  for WebGPU: float64"). The same test guarded the opt-in exact division. Fix: a tracer without a device
+  uses jax.defaultDevice(); WebGPU pow back to 79.6%, 16 px live WebGPU run unchanged (positions 3.1e-6 /
+  1.4e-6).
+- 2026-12-07. Claim: wasm reductions can round differently on different CPUs. Source: jax-js emits
+  f32x4.relaxed_madd for sums of products when the engine has relaxed SIMD; the spec lets it fuse or not.
+  Fix (jax-js-dcp patch wasm-exact-madd, default on): plain mul then add, IEEE on every CPU. Cost: 16 px
+  live wasm 75.4 -> 76.1 s (noise). Results change at the last bit (positions 2.36e-6 -> 2.44e-6 chain 1).
+  Opt back in: `globalThis.__jaxRelaxedMadd = true`.

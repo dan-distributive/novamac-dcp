@@ -399,21 +399,27 @@ function install(RULES, jax)
   const core = jax.core, np = jax.numpy;
   const f64 = (v) => core.cast(v, 'float64');
   const fma = (x, y, z) => core.cast(np.add(np.multiply(f64(x), f64(y)), f64(z)), 'float32');
+  // which CPU's XLA the port matches: the FMA contractions and SIMD orders differ. x86 (the T4 reference runs)
+  // unless XLA_CPU=arm or globalThis.__novamacXlaCpu = 'arm' (recordings made on Apple silicon)
+  const xlaCpu = () => globalThis.__novamacXlaCpu ||
+    (typeof process !== 'undefined' && process.env && process.env.XLA_CPU) || 'x86';
   const on64 = (v) => (typeof v.device === 'string' ? v.device : jax.defaultDevice()) !== 'webgpu';
-  // complex multiply, (a + bi)(c + di): re = fma(-b, d, ac), im = fma(a, d, bc) (100% of XLA's on the
-  // make_log_parts_lambda fft products)
+  // complex multiply, (a + bi)(c + di), as LLVM contracts it for the CPU that ran the reference (100% of
+  // XLA's on the make_log_parts_lambda fft products, both): arm re = fma(-b, d, ac); x86 re = fma(a, c, -bd);
+  // both im = fma(a, d, bc)
   RULES.__cmul = (x, y) =>
   {
     if (!on64(x.re) || globalThis.__novamacCmul === false)
       return null;
     const [a, b, cc, d] = [x.re, x.im, y.re, y.im];
-    const re = fma(np.negative(b.ref), d.ref, np.multiply(a.ref, cc.ref));
+    const re = xlaCpu() === 'arm' ? fma(np.negative(b.ref), d.ref, np.multiply(a.ref, cc.ref)) :
+      fma(a.ref, cc.ref, np.negative(np.multiply(b.ref, d.ref)));
     return { re, im: fma(a, d, np.multiply(b, cc)) };
   };
-  // conv with one input and one output feature, as XLA CPU computes it on Apple silicon (NEON): the window's
+  // conv with one input and one output feature, as XLA CPU computes it on Apple silicon (NEON; arm only): the window's
   // taps in row-major order go round-robin into 4 FMA lanes, the lanes are added pairwise ((0 + 1) + (2 + 3)),
   // then the leftover taps are FMA'd in order. Bit-exact on the 3 novamac convs (3x3, stride 2); other
-  // shapes and x86 untested, so other convs keep jax-js's own order.
+  // shapes keep jax-js's own order. x86 XLA matched no sequential, lane or tree order (notes/PARITY.md).
   const conv0 = RULES.conv_general_dilated;
   RULES.conv_general_dilated = ([x, w], p) =>
   {
@@ -423,7 +429,7 @@ function install(RULES, jax)
       p.feature_group_count === 1 && (p.batch_group_count ?? 1) === 1 && x.dtype === 'float32' &&
       p.padding.every(([lo, hi]) => lo === 0 && hi === 0) && p.lhs_dilation.every((v) => v === 1) &&
       p.rhs_dilation.every((v) => v === 1) && ident(dn.lhs_spec) && ident(dn.rhs_spec) && ident(dn.out_spec);
-    if (!plain || !on64(x) || globalThis.__novamacConvOrder === false)
+    if (!plain || !on64(x) || xlaCpu() !== 'arm' || globalThis.__novamacConvOrder === false)
       return conv0([x, w], p);
     const [N, , H, W] = x.shape, [, , KH, KW] = w.shape, [sh, sw] = p.window_strides;
     const Ho = Math.floor((H - KH) / sh) + 1, Wo = Math.floor((W - KW) / sw) + 1;

@@ -1,0 +1,2578 @@
+{
+ "phases": {
+  "fixtures": {
+   "wall": 34.19517287501367,
+   "self_seconds": {
+    "jax": 33.248489694999904,
+    "builtins": 0.3238801949999999,
+    "numpy": 0.19927359800000002,
+    "jaxlib": 0.14272140000000005,
+    "stdlib": 0.09374921700000005,
+    "<jaxlib": 0.052168435,
+    "caskade": 0.046920408000000025,
+    "equinox": 0.035060728,
+    "novamac": 0.014905649000000003,
+    "astrophot": 0.010805665999999997,
+    "re": 0.005126159,
+    "tools": 0.00246606,
+    "marshal": 0.001638083,
+    "posix": 0.001221127,
+    "time": 0.00086969,
+    "ml_dtypes": 0.000667797,
+    "sys": 0.000518752,
+    "math": 0.000501516,
+    "wadler_lindig": 0.00017933900000000004,
+    "collections": 0.000144694,
+    "RefMeta": 0.000135317,
+    "typing_extensions": 9.4741e-05,
+    "Random": 3.7417000000000004e-05,
+    "jaxtyping": 3.0416e-05,
+    "NodeList": 1.8664e-05,
+    "_virtualenv": 2.627e-06,
+    "_distutils_hack": 2.335e-06,
+    "functools": 1.083e-06,
+    "atexit": 2.91e-07
+   },
+   "calls": {
+    "jax": 2552364,
+    "builtins": 2126200,
+    "caskade": 166801,
+    "stdlib": 163004,
+    "<jaxlib": 115799,
+    "jaxlib": 72822,
+    "equinox": 60020,
+    "numpy": 58534,
+    "re": 10327,
+    "astrophot": 7157,
+    "time": 3243,
+    "sys": 2720,
+    "math": 1260,
+    "novamac": 1242,
+    "RefMeta": 1206,
+    "collections": 601,
+    "posix": 414,
+    "tools": 353,
+    "ml_dtypes": 326,
+    "NodeList": 123,
+    "typing_extensions": 121,
+    "wadler_lindig": 49,
+    "_distutils_hack": 8,
+    "_virtualenv": 8,
+    "marshal": 6,
+    "Random": 2,
+    "jaxtyping": 2,
+    "atexit": 1,
+    "functools": 1
+   }
+  },
+  "construct": {
+   "wall": 0.38015058398013934,
+   "self_seconds": {
+    "jax": 0.2895321089999999,
+    "builtins": 0.03313347300000001,
+    "numpy": 0.024841054,
+    "equinox": 0.019354728,
+    "stdlib": 0.006275867000000003,
+    "novamac": 0.0039011980000000003,
+    "<jaxlib": 0.0013581420000000001,
+    "jaxlib": 0.0008931220000000001,
+    "sys": 0.000166333,
+    "re": 0.000130157,
+    "math": 6.870200000000001e-05,
+    "RefMeta": 6.6314e-05,
+    "time": 5.5190000000000005e-05,
+    "tools": 4.0209e-05,
+    "posix": 3.775e-05,
+    "collections": 6.835000000000001e-06
+   },
+   "calls": {
+    "builtins": 182039,
+    "jax": 139620,
+    "equinox": 40702,
+    "stdlib": 15356,
+    "numpy": 12553,
+    "<jaxlib": 3924,
+    "novamac": 973,
+    "RefMeta": 705,
+    "jaxlib": 504,
+    "sys": 384,
+    "time": 360,
+    "math": 239,
+    "re": 158,
+    "collections": 36,
+    "posix": 14,
+    "tools": 1
+   }
+  },
+  "sample": {
+   "wall": 3044.3878579169977,
+   "self_seconds": {
+    "jax": 3013.7981681499937,
+    "tools": 20.071067680000002,
+    "builtins": 4.180377280000003,
+    "caskade": 1.2471939259999991,
+    "<jaxlib": 0.9733336260000001,
+    "numpy": 0.9487601279999998,
+    "jaxlib": 0.8322716629999999,
+    "stdlib": 0.8264399520000002,
+    "novamac": 0.6841051429999999,
+    "h5py": 0.44587698600000003,
+    "astrophot": 0.05231843800000001,
+    "posix": 0.03984713,
+    "marshal": 0.038467791,
+    "equinox": 0.031743409,
+    "re": 0.028245719000000002,
+    "sys": 0.017158325000000002,
+    "time": 0.009262235,
+    "ml_dtypes": 0.00709796,
+    "math": 0.006811419000000001,
+    "RefMeta": 0.002225103,
+    "collections": 0.0018971060000000002,
+    "zlib": 0.0008349130000000001,
+    "opt_einsum": 0.000229619,
+    "NodeList": 0.00016320600000000002,
+    "_distutils_hack": 2.374e-06,
+    "_virtualenv": 2.334e-06
+   },
+   "calls": {
+    "builtins": 35334702,
+    "jax": 32005866,
+    "tools": 2500214,
+    "caskade": 2436623,
+    "<jaxlib": 2147339,
+    "numpy": 1620318,
+    "stdlib": 1469308,
+    "jaxlib": 535365,
+    "h5py": 69049,
+    "astrophot": 42087,
+    "re": 40685,
+    "equinox": 35593,
+    "RefMeta": 30029,
+    "math": 22641,
+    "sys": 22087,
+    "collections": 10024,
+    "novamac": 7899,
+    "time": 2775,
+    "NodeList": 1036,
+    "zlib": 990,
+    "ml_dtypes": 923,
+    "posix": 618,
+    "opt_einsum": 55,
+    "_distutils_hack": 7,
+    "marshal": 7,
+    "_virtualenv": 7
+   }
+  }
+ },
+ "native_extensions": {
+  "PIL": [
+   "PIL._imaging"
+  ],
+  "astropy": [
+   "astropy.io.ascii.cparser",
+   "astropy.io.fits._utils",
+   "astropy.io.fits.hdu.compressed._compression",
+   "astropy.io.votable.fast_converters",
+   "astropy.io.votable.tablewriter",
+   "astropy.stats._fast_sigma_clip",
+   "astropy.stats._stats",
+   "astropy.table._column_mixins",
+   "astropy.table._np_utils",
+   "astropy.time._parse_times",
+   "astropy.utils.xml._iterparser",
+   "astropy.wcs._wcs"
+  ],
+  "erfa": [
+   "erfa.ufunc"
+  ],
+  "h5py": [
+   "h5py._conv",
+   "h5py._errors",
+   "h5py._npystrings",
+   "h5py._objects",
+   "h5py._proxy",
+   "h5py._selector",
+   "h5py.defs",
+   "h5py.h5",
+   "h5py.h5a",
+   "h5py.h5ac",
+   "h5py.h5d",
+   "h5py.h5ds",
+   "h5py.h5f",
+   "h5py.h5fd",
+   "h5py.h5g",
+   "h5py.h5i",
+   "h5py.h5l",
+   "h5py.h5o",
+   "h5py.h5p",
+   "h5py.h5pl",
+   "h5py.h5r",
+   "h5py.h5s",
+   "h5py.h5t",
+   "h5py.h5z",
+   "h5py.utils"
+  ],
+  "jaxlib": [
+   "jaxlib._hlo",
+   "jaxlib._ifrt_proxy",
+   "jaxlib._jax",
+   "jaxlib._pretty_printer",
+   "jaxlib._profile_data",
+   "jaxlib._profiler",
+   "jaxlib._xla",
+   "jaxlib.cpu._lapack",
+   "jaxlib.cpu._math",
+   "jaxlib.cpu._sparse",
+   "jaxlib.cpu_feature_guard",
+   "jaxlib.mlir._mlir_libs._chlo",
+   "jaxlib.mlir._mlir_libs._jax_mlir_ext",
+   "jaxlib.mlir._mlir_libs._mlir",
+   "jaxlib.mlir._mlir_libs._mlirHlo",
+   "jaxlib.mlir._mlir_libs._mosaic_gpu_ext",
+   "jaxlib.mlir._mlir_libs._sdy",
+   "jaxlib.mlir._mlir_libs._sdyMpmd",
+   "jaxlib.mlir._mlir_libs._stablehlo",
+   "jaxlib.mlir._mlir_libs._thunky_ext",
+   "jaxlib.mlir._mlir_libs._tpu_ext",
+   "jaxlib.utils",
+   "jaxlib.weakref_lru_cache"
+  ],
+  "kiwisolver": [
+   "kiwisolver._cext"
+  ],
+  "matplotlib": [
+   "matplotlib._c_internal_utils",
+   "matplotlib._image",
+   "matplotlib._path",
+   "matplotlib.backends._backend_agg",
+   "matplotlib.ft2font"
+  ],
+  "ml_dtypes": [
+   "ml_dtypes._ml_dtypes_ext"
+  ],
+  "numpy": [
+   "numpy._core._multiarray_umath",
+   "numpy.fft._pocketfft_umath",
+   "numpy.linalg._umath_linalg",
+   "numpy.random._bounded_integers",
+   "numpy.random._common",
+   "numpy.random._generator",
+   "numpy.random._mt19937",
+   "numpy.random._pcg64",
+   "numpy.random._philox",
+   "numpy.random._sfc64",
+   "numpy.random.bit_generator",
+   "numpy.random.mtrand"
+  ],
+  "scipy": [
+   "_csparsetools",
+   "_cyutility",
+   "_moduleTNC",
+   "_ni_label",
+   "scipy._cyutility",
+   "scipy._lib._ccallback_c",
+   "scipy._lib._uarray._uarray",
+   "scipy._lib.messagestream",
+   "scipy.fft._duccfft.pyduccfft",
+   "scipy.integrate._dop",
+   "scipy.integrate._odepack",
+   "scipy.integrate._quadpack",
+   "scipy.integrate._vode",
+   "scipy.interpolate._dierckx",
+   "scipy.interpolate._fitpack",
+   "scipy.interpolate._interpnd",
+   "scipy.interpolate._ppoly",
+   "scipy.interpolate._rbfinterp_pythran",
+   "scipy.interpolate._rgi_cython",
+   "scipy.linalg._batched_linalg",
+   "scipy.linalg._cythonized_array_utils",
+   "scipy.linalg._decomp_interpolative",
+   "scipy.linalg._decomp_update",
+   "scipy.linalg._fblas",
+   "scipy.linalg._flapack",
+   "scipy.linalg._internal_matfuncs",
+   "scipy.linalg._linalg_pythran",
+   "scipy.linalg._solve_toeplitz",
+   "scipy.linalg.cython_blas",
+   "scipy.linalg.cython_lapack",
+   "scipy.ndimage._nd_image",
+   "scipy.ndimage._ni_label",
+   "scipy.ndimage._rank_filter_1d",
+   "scipy.optimize._bglu_dense",
+   "scipy.optimize._direct",
+   "scipy.optimize._group_columns",
+   "scipy.optimize._highspy._core",
+   "scipy.optimize._highspy._core.cb",
+   "scipy.optimize._highspy._core.simplex_constants",
+   "scipy.optimize._highspy._highs_options",
+   "scipy.optimize._lbfgsb",
+   "scipy.optimize._lsap",
+   "scipy.optimize._lsq.givens_elimination",
+   "scipy.optimize._minpack",
+   "scipy.optimize._moduleTNC",
+   "scipy.optimize._pava_pybind",
+   "scipy.optimize._slsqplib",
+   "scipy.optimize._trlib._trlib",
+   "scipy.optimize._zeros",
+   "scipy.sparse._csparsetools",
+   "scipy.sparse._sparsetools",
+   "scipy.sparse.csgraph._flow",
+   "scipy.sparse.csgraph._matching",
+   "scipy.sparse.csgraph._min_spanning_tree",
+   "scipy.sparse.csgraph._reordering",
+   "scipy.sparse.csgraph._shortest_path",
+   "scipy.sparse.csgraph._tools",
+   "scipy.sparse.csgraph._traversal",
+   "scipy.sparse.linalg._dsolve._superlu",
+   "scipy.sparse.linalg._eigen.arpack._arpacklib",
+   "scipy.sparse.linalg._propack",
+   "scipy.spatial._ckdtree",
+   "scipy.spatial._distance_pybind",
+   "scipy.spatial._distance_wrap",
+   "scipy.spatial._hausdorff",
+   "scipy.spatial._qhull",
+   "scipy.spatial._voronoi",
+   "scipy.spatial.transform._rigid_transform_cy",
+   "scipy.spatial.transform._rotation_cy",
+   "scipy.special._comb",
+   "scipy.special._ellip_harm_2",
+   "scipy.special._gufuncs",
+   "scipy.special._specfun",
+   "scipy.special._special_ufuncs",
+   "scipy.special._ufuncs",
+   "scipy.special._ufuncs_cxx",
+   "scipy.special.cython_special",
+   "scipy.stats._ansari_swilk_statistics",
+   "scipy.stats._biasedurn",
+   "scipy.stats._levy_stable.levyst",
+   "scipy.stats._qmc_cy",
+   "scipy.stats._qmvnt_cy",
+   "scipy.stats._rcont.rcont",
+   "scipy.stats._sobol",
+   "scipy.stats._stats",
+   "scipy.stats._stats_pythran"
+  ],
+  "stdlib": [
+   "_asyncio",
+   "_bisect",
+   "_blake2",
+   "_bz2",
+   "_contextvars",
+   "_csv",
+   "_ctypes",
+   "_datetime",
+   "_decimal",
+   "_hashlib",
+   "_heapq",
+   "_json",
+   "_lsprof",
+   "_lzma",
+   "_opcode",
+   "_pickle",
+   "_posixsubprocess",
+   "_queue",
+   "_random",
+   "_scproxy",
+   "_sha2",
+   "_socket",
+   "_ssl",
+   "_struct",
+   "_uuid",
+   "_zoneinfo",
+   "array",
+   "binascii",
+   "fcntl",
+   "math",
+   "mmap",
+   "pyexpat",
+   "select",
+   "termios",
+   "unicodedata",
+   "zlib"
+  ],
+  "yaml": [
+   "yaml._yaml"
+  ]
+ },
+ "site_packages_loaded": [
+  "PIL",
+  "_distutils_hack",
+  "_pytest",
+  "_virtualenv",
+  "astrophot",
+  "astropy",
+  "astropy_iers_data",
+  "caskade",
+  "cycler",
+  "dateutil",
+  "equinox",
+  "erfa",
+  "filelock",
+  "fontTools",
+  "h5py",
+  "iniconfig",
+  "jax",
+  "jaxlib",
+  "jaxtyping",
+  "kiwisolver",
+  "matplotlib",
+  "ml_dtypes",
+  "mpl_toolkits",
+  "numpy",
+  "opt_einsum",
+  "packaging",
+  "pluggy",
+  "py",
+  "pygments",
+  "pyparsing",
+  "pytest",
+  "scipy",
+  "tqdm",
+  "typing_extensions",
+  "wadler_lindig",
+  "yaml"
+ ],
+ "kernels": {
+  "novamac.hmc.make_chunk_runner.<locals>.single_chain": {
+   "calls": 16,
+   "seconds": 2843.283,
+   "traces": 3,
+   "prims": {
+    "broadcast_in_dim": 29441,
+    "reshape": 15902,
+    "mul": 12348,
+    "reduce_sum": 6946,
+    "jit": 6523,
+    "div": 6302,
+    "add": 5087,
+    "select_n": 4369,
+    "add_any": 3922,
+    "sub": 3729,
+    "convert_element_type": 2949,
+    "conv_general_dilated": 2114,
+    "slice": 1960,
+    "squeeze": 1863,
+    "neg": 1626,
+    "transpose": 1408,
+    "gt": 1395,
+    "pad": 1302,
+    "eq": 1238,
+    "rev": 1228,
+    "logistic": 890,
+    "max": 774,
+    "square": 672,
+    "rsqrt": 600,
+    "lt": 590,
+    "concatenate": 564,
+    "gather": 484,
+    "ne": 432,
+    "dot_general": 420,
+    "integer_pow": 418,
+    "scatter-add": 342,
+    "and": 332,
+    "sqrt": 226,
+    "split": 218,
+    "exp": 170,
+    "log": 164,
+    "or": 164,
+    "abs": 160,
+    "stop_gradient": 156,
+    "stack": 154,
+    "unstack": 151,
+    "iota": 150,
+    "pow": 128,
+    "scatter": 120,
+    "min": 119,
+    "le": 109,
+    "ge": 94,
+    "rem": 80,
+    "sign": 72,
+    "custom_jvp_call": 70,
+    "fft": 66,
+    "floor": 64,
+    "dynamic_update_slice": 60,
+    "sin": 58,
+    "cos": 58,
+    "atan2": 48,
+    "triangular_solve": 48,
+    "copy": 48,
+    "is_finite": 36,
+    "conj": 30,
+    "not": 26,
+    "random_bits": 14,
+    "shift_right_logical": 14,
+    "bitcast_convert_type": 14,
+    "random_split": 12,
+    "lu": 12,
+    "custom_linear_solve": 12,
+    "sort": 12,
+    "real": 12,
+    "imag": 12,
+    "complex": 12,
+    "call_hi_primitive": 10,
+    "reduce_max": 10,
+    "scan": 9,
+    "erf_inv": 8,
+    "reduce_and": 8,
+    "expm1": 3
+   },
+   "shapes": {
+    "gather": [
+     [
+      "float32[2,1,1,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,64,2,64,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,64,64,2,64,2]",
+      "int32[2]"
+     ]
+    ],
+    "dot_general": [
+     [
+      "float32[128,128]",
+      "float32[1,128]"
+     ],
+     [
+      "float32[128,32]",
+      "float32[1,32]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,128,256]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,256,128]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,256,256]"
+     ],
+     [
+      "float32[2,1,256,256]",
+      "float32[2,1,128,256]"
+     ]
+    ],
+    "conv_general_dilated": [
+     [
+      "float32[16,1,128,128]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[16,1,20,20]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[16,1,258,258]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[16,1,9,9]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[2,1,127,127]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[2,1,128,128]",
+      "float32[1,1,4,4]"
+     ]
+    ],
+    "custom_jvp_call": [
+     [
+      "float32[2,1,256,256]"
+     ],
+     [
+      "float32[2,8]",
+      "float32[2,8]"
+     ],
+     [
+      "float32[8,2,2]"
+     ]
+    ],
+    "scatter": [
+     [
+      "bool[2,16451]",
+      "int32[2,1]"
+     ],
+     [
+      "float32[2,1,1,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,64,2,64,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,32,2,32,2]",
+      "int32[2]"
+     ]
+    ],
+    "scan": [
+     [
+      "float32[131072]",
+      "float32[16451]"
+     ],
+     [
+      "float32[16451]",
+      "~float32[]"
+     ],
+     [
+      "float32[2]",
+      "float32[16451]"
+     ]
+    ],
+    "scatter-add": [
+     [
+      "float32[2,128,128]",
+      "int32[0]"
+     ],
+     [
+      "float32[2,128,128]",
+      "int32[2,8,18496,2]"
+     ],
+     [
+      "float32[2,16451]",
+      "int32[67,1]"
+     ],
+     [
+      "float32[2,8,9,9]",
+      "int32[2,8,66564,2]"
+     ]
+    ],
+    "fft": [
+     [
+      "complex64[2,8,136,69]"
+     ],
+     [
+      "float32[2,8,136,136]"
+     ]
+    ]
+   }
+  },
+  "novamac.hmc.make_block_curvature_fn.<locals>.hvp_diag": {
+   "calls": 20,
+   "seconds": 88.531,
+   "traces": 5,
+   "prims": {
+    "broadcast_in_dim": 25675,
+    "mul": 23605,
+    "reshape": 15685,
+    "reduce_sum": 10355,
+    "add_any": 9435,
+    "div": 8655,
+    "jit": 5330,
+    "select_n": 4715,
+    "sub": 4435,
+    "add": 4265,
+    "conv_general_dilated": 3150,
+    "neg": 2845,
+    "convert_element_type": 1990,
+    "squeeze": 1950,
+    "pad": 1640,
+    "gt": 1610,
+    "slice": 1590,
+    "eq": 1255,
+    "rev": 1225,
+    "logistic": 890,
+    "transpose": 805,
+    "max": 685,
+    "square": 640,
+    "rsqrt": 600,
+    "concatenate": 490,
+    "gather": 465,
+    "dot_general": 455,
+    "scatter-add": 320,
+    "split": 295,
+    "lt": 220,
+    "integer_pow": 210,
+    "and": 150,
+    "ne": 140,
+    "scatter": 135,
+    "stack": 125,
+    "log": 120,
+    "unstack": 115,
+    "stop_gradient": 100,
+    "exp": 90,
+    "abs": 80,
+    "pow": 75,
+    "sqrt": 70,
+    "min": 60,
+    "or": 60,
+    "fft": 60,
+    "sin": 55,
+    "cos": 55,
+    "iota": 55,
+    "ge": 50,
+    "dynamic_slice": 40,
+    "custom_jvp_call": 40,
+    "le": 40,
+    "sign": 40,
+    "dynamic_update_slice": 30,
+    "conj": 30,
+    "not": 20,
+    "floor": 20,
+    "triangular_solve": 20,
+    "call_hi_primitive": 10,
+    "reduce_max": 10,
+    "atan2": 10,
+    "rem": 10,
+    "expm1": 5,
+    "lu": 5,
+    "custom_linear_solve": 5,
+    "sort": 5,
+    "real": 5,
+    "imag": 5,
+    "complex": 5
+   },
+   "shapes": {
+    "dot_general": [
+     [
+      "float32[1,256,128]",
+      "float32[1,128,256]"
+     ],
+     [
+      "float32[1,256,128]",
+      "float32[1,256,128]"
+     ],
+     [
+      "float32[1,256,128]",
+      "float32[1,256,256]"
+     ],
+     [
+      "float32[1,256,256]",
+      "float32[1,128,256]"
+     ],
+     [
+      "float32[1,256,256]",
+      "float32[1,256,128]"
+     ],
+     [
+      "float32[128,128]",
+      "float32[1,128]"
+     ]
+    ],
+    "conv_general_dilated": [
+     [
+      "float32[1,1,127,127]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[1,1,128,128]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[1,1,128,128]",
+      "float32[1,32,3,3]"
+     ],
+     [
+      "float32[1,1,128,128]",
+      "float32[32,1,3,3]"
+     ],
+     [
+      "float32[1,1,130,130]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[1,1,131,131]",
+      "float32[1,1,4,4]"
+     ]
+    ],
+    "custom_jvp_call": [
+     [
+      "float32[1,256,256]"
+     ],
+     [
+      "float32[8,2,2]"
+     ],
+     [
+      "float32[8]",
+      "float32[8]"
+     ]
+    ],
+    "scatter": [
+     [
+      "float32[1,1,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,1,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,1,64,2,64,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,128,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,128,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,64,64,2,64,2]",
+      "int32[2]"
+     ]
+    ],
+    "gather": [
+     [
+      "float32[1,1,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,1,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,1,64,2,64,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,128,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,128,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,64,64,2,64,2]",
+      "int32[2]"
+     ]
+    ],
+    "scatter-add": [
+     [
+      "float32[128,128]",
+      "int32[0]"
+     ],
+     [
+      "float32[128,128]",
+      "int32[8,18496,2]"
+     ],
+     [
+      "float32[8,9,9]",
+      "int32[8,66564,2]"
+     ]
+    ],
+    "fft": [
+     [
+      "complex64[8,136,69]"
+     ],
+     [
+      "float32[8,136,136]"
+     ]
+    ]
+   }
+  },
+  "novamac.hmc.make_score_fn.<locals>.single": {
+   "calls": 10,
+   "seconds": 20.283,
+   "traces": 1,
+   "prims": {
+    "broadcast_in_dim": 2782,
+    "reshape": 1581,
+    "mul": 1230,
+    "reduce_sum": 718,
+    "jit": 605,
+    "div": 599,
+    "add": 459,
+    "add_any": 410,
+    "select_n": 377,
+    "sub": 331,
+    "convert_element_type": 253,
+    "conv_general_dilated": 212,
+    "neg": 174,
+    "squeeze": 161,
+    "slice": 146,
+    "gt": 134,
+    "pad": 125,
+    "rev": 124,
+    "eq": 105,
+    "transpose": 98,
+    "logistic": 89,
+    "max": 72,
+    "square": 64,
+    "rsqrt": 60,
+    "concatenate": 50,
+    "gather": 50,
+    "dot_general": 41,
+    "lt": 36,
+    "integer_pow": 33,
+    "scatter-add": 32,
+    "ne": 24,
+    "split": 21,
+    "and": 20,
+    "sqrt": 20,
+    "stack": 15,
+    "exp": 13,
+    "stop_gradient": 13,
+    "log": 13,
+    "unstack": 12,
+    "pow": 11,
+    "abs": 11,
+    "iota": 11,
+    "min": 10,
+    "or": 10,
+    "scatter": 9,
+    "ge": 7,
+    "sin": 6,
+    "cos": 6,
+    "le": 6,
+    "fft": 6,
+    "dynamic_update_slice": 6,
+    "custom_jvp_call": 5,
+    "floor": 4,
+    "sign": 4,
+    "triangular_solve": 4,
+    "conj": 3,
+    "not": 2,
+    "atan2": 2,
+    "rem": 2,
+    "expm1": 1,
+    "call_hi_primitive": 1,
+    "reduce_max": 1,
+    "lu": 1,
+    "custom_linear_solve": 1,
+    "sort": 1,
+    "real": 1,
+    "imag": 1,
+    "complex": 1
+   },
+   "shapes": {
+    "gather": [
+     [
+      "float32[16451]",
+      "int32[16384,1]"
+     ],
+     [
+      "float32[2,1,1,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,64,2,64,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,32,2,32,2]",
+      "int32[2]"
+     ]
+    ],
+    "dot_general": [
+     [
+      "float32[128,128]",
+      "float32[1,128]"
+     ],
+     [
+      "float32[128,32]",
+      "float32[1,32]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,128,256]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,256,128]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,256,256]"
+     ],
+     [
+      "float32[2,1,256,256]",
+      "float32[2,1,128,256]"
+     ]
+    ],
+    "conv_general_dilated": [
+     [
+      "float32[16,1,128,128]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[16,1,20,20]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[16,1,258,258]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[16,1,9,9]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[2,1,127,127]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[2,1,128,128]",
+      "float32[1,1,4,4]"
+     ]
+    ],
+    "custom_jvp_call": [
+     [
+      "float32[2,1,256,256]"
+     ],
+     [
+      "float32[2,8]",
+      "float32[2,8]"
+     ],
+     [
+      "float32[8,2,2]"
+     ]
+    ],
+    "scatter": [
+     [
+      "float32[2,1,1,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,64,2,64,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,64,64,2,64,2]",
+      "int32[2]"
+     ]
+    ],
+    "scatter-add": [
+     [
+      "float32[2,128,128]",
+      "int32[0]"
+     ],
+     [
+      "float32[2,128,128]",
+      "int32[2,8,18496,2]"
+     ],
+     [
+      "float32[2,8,9,9]",
+      "int32[2,8,66564,2]"
+     ]
+    ],
+    "fft": [
+     [
+      "complex64[2,8,136,69]"
+     ],
+     [
+      "float32[2,8,136,136]"
+     ]
+    ]
+   }
+  },
+  "novamac.hmc.make_linear_gibbs_fn.<locals>.single": {
+   "calls": 8,
+   "seconds": 14.259,
+   "traces": 1,
+   "prims": {
+    "broadcast_in_dim": 3773,
+    "reshape": 1742,
+    "mul": 1742,
+    "add": 859,
+    "div": 853,
+    "jit": 758,
+    "reduce_sum": 670,
+    "select_n": 666,
+    "sub": 579,
+    "slice": 513,
+    "convert_element_type": 489,
+    "squeeze": 394,
+    "add_any": 385,
+    "transpose": 261,
+    "conv_general_dilated": 221,
+    "neg": 206,
+    "gt": 168,
+    "eq": 154,
+    "lt": 132,
+    "scatter-add": 125,
+    "rev": 121,
+    "concatenate": 102,
+    "max": 99,
+    "pad": 95,
+    "logistic": 89,
+    "square": 84,
+    "integer_pow": 77,
+    "sqrt": 72,
+    "and": 71,
+    "gather": 65,
+    "rsqrt": 60,
+    "dot_general": 56,
+    "ne": 52,
+    "iota": 51,
+    "unstack": 46,
+    "abs": 43,
+    "stack": 37,
+    "log": 35,
+    "pow": 32,
+    "exp": 30,
+    "stop_gradient": 28,
+    "ge": 26,
+    "le": 25,
+    "min": 24,
+    "sign": 24,
+    "or": 22,
+    "custom_jvp_call": 19,
+    "atan2": 18,
+    "rem": 18,
+    "split": 17,
+    "triangular_solve": 17,
+    "fft": 15,
+    "sin": 14,
+    "cos": 14,
+    "floor": 12,
+    "scatter": 10,
+    "not": 4,
+    "lu": 3,
+    "custom_linear_solve": 3,
+    "sort": 3,
+    "random_bits": 2,
+    "shift_right_logical": 2,
+    "bitcast_convert_type": 2,
+    "is_finite": 2,
+    "random_split": 1,
+    "call_hi_primitive": 1,
+    "reduce_max": 1,
+    "expm1": 1,
+    "platform_index": 1,
+    "cond": 1,
+    "cholesky": 1,
+    "erf_inv": 1
+   },
+   "shapes": {
+    "gather": [
+     [
+      "bool[2,8]",
+      "int32[11,1]"
+     ],
+     [
+      "float32[2,1,1,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,64,2,64,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,32,2,32,2]",
+      "int32[2]"
+     ]
+    ],
+    "dot_general": [
+     [
+      "float32[128,128]",
+      "float32[1,128]"
+     ],
+     [
+      "float32[128,32]",
+      "float32[1,32]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,128,256]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,256,128]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,256,256]"
+     ],
+     [
+      "float32[2,1,256,256]",
+      "float32[2,1,128,256]"
+     ]
+    ],
+    "conv_general_dilated": [
+     [
+      "float32[16,1,20,20]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[16,1,258,258]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[2,1,127,127]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[2,1,128,128]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[2,1,128,128]",
+      "float32[1,32,3,3]"
+     ],
+     [
+      "float32[2,1,128,128]",
+      "float32[32,1,3,3]"
+     ]
+    ],
+    "custom_jvp_call": [
+     [
+      "float32[2,1,256,256]"
+     ],
+     [
+      "float32[2,8]",
+      "float32[2,8]"
+     ],
+     [
+      "float32[8,2,2]"
+     ]
+    ],
+    "scatter": [
+     [
+      "float32[2,1,1,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,64,2,64,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,64,64,2,64,2]",
+      "int32[2]"
+     ]
+    ],
+    "scatter-add": [
+     [
+      "float32[16451]",
+      "int32[11,1]"
+     ],
+     [
+      "float32[2,128,128]",
+      "int32[0]"
+     ],
+     [
+      "float32[2,8]",
+      "int32[11,1]"
+     ],
+     [
+      "float32[8]",
+      "int32[11,1]"
+     ]
+    ],
+    "fft": [
+     [
+      "complex64[2,8,136,69]"
+     ],
+     [
+      "float32[2,8,136,136]"
+     ]
+    ],
+    "cond": [
+     [
+      "int32[]",
+      "float32[11,11]"
+     ]
+    ]
+   }
+  },
+  "novamac.inference.Novamac.sample.<locals>.<lambda>": {
+   "calls": 7,
+   "seconds": 14.029,
+   "traces": 1,
+   "prims": {
+    "broadcast_in_dim": 2429,
+    "reshape": 1428,
+    "mul": 975,
+    "reduce_sum": 654,
+    "div": 500,
+    "jit": 468,
+    "add_any": 319,
+    "add": 313,
+    "select_n": 263,
+    "sub": 263,
+    "conv_general_dilated": 206,
+    "convert_element_type": 148,
+    "neg": 129,
+    "gt": 122,
+    "rev": 121,
+    "squeeze": 117,
+    "logistic": 89,
+    "pad": 78,
+    "slice": 68,
+    "eq": 68,
+    "max": 63,
+    "square": 60,
+    "rsqrt": 60,
+    "transpose": 38,
+    "dot_general": 36,
+    "concatenate": 27,
+    "split": 17,
+    "gather": 15,
+    "integer_pow": 11,
+    "lt": 9,
+    "scatter": 9,
+    "exp": 7,
+    "and": 7,
+    "stop_gradient": 6,
+    "log": 5,
+    "ne": 4,
+    "pow": 2,
+    "min": 2,
+    "not": 2,
+    "stack": 1,
+    "call_hi_primitive": 1,
+    "abs": 1,
+    "ge": 1,
+    "sin": 1,
+    "cos": 1,
+    "custom_jvp_call": 1,
+    "reduce_max": 1,
+    "unstack": 1
+   },
+   "shapes": {
+    "gather": [
+     [
+      "float32[2,1,1,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,64,2,64,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,64,64,2,64,2]",
+      "int32[2]"
+     ]
+    ],
+    "dot_general": [
+     [
+      "float32[128,128]",
+      "float32[1,128]"
+     ],
+     [
+      "float32[128,32]",
+      "float32[1,32]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,128,256]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,256,128]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,256,256]"
+     ],
+     [
+      "float32[2,1,256,256]",
+      "float32[2,1,128,256]"
+     ]
+    ],
+    "conv_general_dilated": [
+     [
+      "float32[2,1,127,127]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[2,1,128,128]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[2,1,128,128]",
+      "float32[1,32,3,3]"
+     ],
+     [
+      "float32[2,1,128,128]",
+      "float32[32,1,3,3]"
+     ],
+     [
+      "float32[2,1,130,130]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[2,1,131,131]",
+      "float32[1,1,4,4]"
+     ]
+    ],
+    "custom_jvp_call": [
+     [
+      "float32[2,1,256,256]"
+     ]
+    ],
+    "scatter": [
+     [
+      "float32[2,1,1,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,64,2,64,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,64,64,2,64,2]",
+      "int32[2]"
+     ]
+    ]
+   }
+  },
+  "novamac.hmc.make_renoise_fn.<locals>.single": {
+   "calls": 2,
+   "seconds": 10.355,
+   "traces": 1,
+   "prims": {
+    "broadcast_in_dim": 5566,
+    "reshape": 3162,
+    "mul": 2448,
+    "reduce_sum": 1420,
+    "jit": 1218,
+    "div": 1198,
+    "add": 919,
+    "add_any": 820,
+    "select_n": 751,
+    "sub": 673,
+    "convert_element_type": 515,
+    "conv_general_dilated": 424,
+    "neg": 349,
+    "squeeze": 322,
+    "slice": 292,
+    "gt": 268,
+    "pad": 250,
+    "rev": 248,
+    "eq": 210,
+    "transpose": 196,
+    "logistic": 178,
+    "max": 147,
+    "square": 128,
+    "rsqrt": 120,
+    "concatenate": 100,
+    "gather": 94,
+    "dot_general": 82,
+    "integer_pow": 71,
+    "lt": 67,
+    "scatter-add": 64,
+    "ne": 48,
+    "split": 42,
+    "and": 40,
+    "stack": 29,
+    "log": 27,
+    "exp": 26,
+    "stop_gradient": 26,
+    "sqrt": 25,
+    "unstack": 25,
+    "pow": 23,
+    "abs": 22,
+    "iota": 22,
+    "or": 22,
+    "min": 20,
+    "scatter": 18,
+    "ge": 14,
+    "sin": 12,
+    "cos": 12,
+    "le": 12,
+    "fft": 12,
+    "dynamic_update_slice": 12,
+    "custom_jvp_call": 10,
+    "floor": 8,
+    "sign": 8,
+    "triangular_solve": 8,
+    "conj": 6,
+    "not": 4,
+    "atan2": 4,
+    "rem": 4,
+    "call_hi_primitive": 2,
+    "reduce_max": 2,
+    "lu": 2,
+    "custom_linear_solve": 2,
+    "sort": 2,
+    "real": 2,
+    "imag": 2,
+    "complex": 2,
+    "random_bits": 2,
+    "shift_right_logical": 2,
+    "bitcast_convert_type": 2,
+    "expm1": 1,
+    "random_split": 1,
+    "erf_inv": 1,
+    "is_finite": 1
+   },
+   "shapes": {
+    "gather": [
+     [
+      "float32[2,1,1,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,64,2,64,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,64,64,2,64,2]",
+      "int32[2]"
+     ]
+    ],
+    "dot_general": [
+     [
+      "float32[128,128]",
+      "float32[1,128]"
+     ],
+     [
+      "float32[128,32]",
+      "float32[1,32]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,128,256]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,256,128]"
+     ],
+     [
+      "float32[2,1,256,128]",
+      "float32[2,1,256,256]"
+     ],
+     [
+      "float32[2,1,256,256]",
+      "float32[2,1,128,256]"
+     ]
+    ],
+    "conv_general_dilated": [
+     [
+      "float32[16,1,128,128]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[16,1,20,20]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[16,1,258,258]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[16,1,9,9]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[2,1,127,127]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[2,1,128,128]",
+      "float32[1,1,4,4]"
+     ]
+    ],
+    "custom_jvp_call": [
+     [
+      "float32[2,1,256,256]"
+     ],
+     [
+      "float32[2,8]",
+      "float32[2,8]"
+     ],
+     [
+      "float32[8,2,2]"
+     ]
+    ],
+    "scatter": [
+     [
+      "float32[2,1,1,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,1,64,2,64,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,128,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[2,1,64,64,2,64,2]",
+      "int32[2]"
+     ]
+    ],
+    "scatter-add": [
+     [
+      "float32[2,128,128]",
+      "int32[0]"
+     ],
+     [
+      "float32[2,128,128]",
+      "int32[2,8,18496,2]"
+     ],
+     [
+      "float32[2,8,9,9]",
+      "int32[2,8,66564,2]"
+     ]
+    ],
+    "fft": [
+     [
+      "complex64[2,8,136,69]"
+     ],
+     [
+      "float32[2,8,136,136]"
+     ]
+    ]
+   }
+  },
+  "novamac.hmc.make_log_parts.<locals>.<lambda>": {
+   "calls": 52,
+   "seconds": 8.57,
+   "traces": 4,
+   "prims": {
+    "broadcast_in_dim": 2233,
+    "reshape": 1092,
+    "add": 899,
+    "jit": 737,
+    "mul": 623,
+    "div": 589,
+    "sub": 575,
+    "convert_element_type": 520,
+    "reduce_sum": 383,
+    "squeeze": 374,
+    "select_n": 323,
+    "slice": 312,
+    "transpose": 226,
+    "conv_general_dilated": 212,
+    "logistic": 178,
+    "max": 140,
+    "gt": 140,
+    "square": 120,
+    "rsqrt": 120,
+    "concatenate": 99,
+    "dot_general": 74,
+    "lt": 74,
+    "integer_pow": 61,
+    "eq": 58,
+    "ne": 56,
+    "scatter-add": 48,
+    "pad": 42,
+    "sqrt": 40,
+    "and": 38,
+    "rev": 36,
+    "exp": 26,
+    "stop_gradient": 26,
+    "iota": 26,
+    "stack": 20,
+    "unstack": 20,
+    "gather": 20,
+    "min": 18,
+    "log": 18,
+    "pow": 18,
+    "scatter": 18,
+    "abs": 14,
+    "or": 12,
+    "atan2": 12,
+    "rem": 12,
+    "ge": 10,
+    "neg": 8,
+    "sin": 8,
+    "cos": 8,
+    "le": 8,
+    "floor": 8,
+    "triangular_solve": 8,
+    "copy": 8,
+    "dynamic_slice": 8,
+    "custom_jvp_call": 6,
+    "fft": 6,
+    "not": 4,
+    "lu": 2,
+    "custom_linear_solve": 2,
+    "sort": 2,
+    "call_hi_primitive": 2,
+    "split": 2,
+    "reduce_max": 2
+   },
+   "shapes": {
+    "dot_general": [
+     [
+      "float32[1,256,128]",
+      "float32[1,128,256]"
+     ],
+     [
+      "float32[1,256,256]",
+      "float32[1,256,128]"
+     ],
+     [
+      "float32[128,128]",
+      "float32[1,128]"
+     ],
+     [
+      "float32[128,32]",
+      "float32[1,32]"
+     ],
+     [
+      "float32[32,128]",
+      "float32[1,128]"
+     ],
+     [
+      "float32[64,128]",
+      "float32[1,128]"
+     ]
+    ],
+    "custom_jvp_call": [
+     [
+      "float32[1,256,256]"
+     ],
+     [
+      "float32[8,2,2]"
+     ]
+    ],
+    "scatter-add": [
+     [
+      "float32[128,128]",
+      "int32[0]"
+     ]
+    ],
+    "gather": [
+     [
+      "float32[128,128]",
+      "int32[8,18496,2]"
+     ],
+     [
+      "float32[8,2,2,1]",
+      "int32[8,2,1]"
+     ],
+     [
+      "float32[8,9,9]",
+      "int32[8,66564,2]"
+     ]
+    ],
+    "conv_general_dilated": [
+     [
+      "float32[1,1,128,128]",
+      "float32[32,1,3,3]"
+     ],
+     [
+      "float32[1,1,130,130]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[1,1,131,131]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[1,1,16,16]",
+      "float32[128,1,1,1]"
+     ],
+     [
+      "float32[1,1,32,32]",
+      "float32[64,1,1,1]"
+     ],
+     [
+      "float32[1,1,34,34]",
+      "float32[1,1,4,4]"
+     ]
+    ],
+    "fft": [
+     [
+      "complex64[8,136,69]"
+     ],
+     [
+      "float32[8,136,136]"
+     ]
+    ],
+    "scatter": [
+     [
+      "float32[1,1,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,1,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,1,64,2,64,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,128,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,128,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,64,64,2,64,2]",
+      "int32[2]"
+     ]
+    ]
+   }
+  },
+  "equinox._jit._energy": {
+   "calls": 12,
+   "seconds": 3.866,
+   "traces": 1,
+   "prims": {
+    "broadcast_in_dim": 917,
+    "reshape": 459,
+    "add": 296,
+    "jit": 245,
+    "mul": 213,
+    "div": 212,
+    "sub": 184,
+    "reduce_sum": 182,
+    "convert_element_type": 141,
+    "conv_general_dilated": 103,
+    "squeeze": 103,
+    "logistic": 89,
+    "max": 61,
+    "square": 60,
+    "gt": 60,
+    "select_n": 60,
+    "rsqrt": 60,
+    "transpose": 33,
+    "dot_general": 32,
+    "concatenate": 25,
+    "pad": 18,
+    "rev": 18,
+    "slice": 9,
+    "scatter": 9,
+    "integer_pow": 3,
+    "log": 1,
+    "sin": 1,
+    "cos": 1,
+    "split": 1,
+    "custom_jvp_call": 1,
+    "reduce_max": 1,
+    "exp": 1
+   },
+   "shapes": {
+    "dot_general": [
+     [
+      "float32[1,256,128]",
+      "float32[1,128,256]"
+     ],
+     [
+      "float32[1,256,256]",
+      "float32[1,256,128]"
+     ],
+     [
+      "float32[128,128]",
+      "float32[1,128]"
+     ],
+     [
+      "float32[128,32]",
+      "float32[1,32]"
+     ],
+     [
+      "float32[32,128]",
+      "float32[1,128]"
+     ],
+     [
+      "float32[64,128]",
+      "float32[1,128]"
+     ]
+    ],
+    "conv_general_dilated": [
+     [
+      "float32[1,1,128,128]",
+      "float32[32,1,3,3]"
+     ],
+     [
+      "float32[1,1,130,130]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[1,1,131,131]",
+      "float32[1,1,4,4]"
+     ],
+     [
+      "float32[1,1,16,16]",
+      "float32[128,1,1,1]"
+     ],
+     [
+      "float32[1,1,32,32]",
+      "float32[64,1,1,1]"
+     ],
+     [
+      "float32[1,1,34,34]",
+      "float32[1,1,4,4]"
+     ]
+    ],
+    "custom_jvp_call": [
+     [
+      "float32[1,256,256]"
+     ]
+    ],
+    "scatter": [
+     [
+      "float32[1,1,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,1,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,1,64,2,64,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,128,16,2,16,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,128,32,2,32,2]",
+      "int32[2]"
+     ],
+     [
+      "float32[1,64,64,2,64,2]",
+      "int32[2]"
+     ]
+    ]
+   }
+  },
+  "novamac.hmc.make_gauss_newton_fn.<locals>.gauss_newton": {
+   "calls": 1,
+   "seconds": 2.086,
+   "traces": 1,
+   "prims": {
+    "mul": 5188,
+    "broadcast_in_dim": 3989,
+    "add": 2286,
+    "slice": 1978,
+    "select_n": 1974,
+    "reshape": 1876,
+    "div": 1874,
+    "add_any": 1364,
+    "jit": 1288,
+    "sub": 1265,
+    "convert_element_type": 1249,
+    "squeeze": 1166,
+    "transpose": 929,
+    "neg": 861,
+    "scatter-add": 640,
+    "reduce_sum": 619,
+    "pad": 553,
+    "lt": 510,
+    "gather": 483,
+    "eq": 398,
+    "concatenate": 307,
+    "sqrt": 298,
+    "and": 276,
+    "integer_pow": 238,
+    "unstack": 228,
+    "stack": 216,
+    "abs": 208,
+    "ne": 180,
+    "gt": 162,
+    "iota": 154,
+    "max": 152,
+    "log": 140,
+    "square": 136,
+    "sign": 136,
+    "ge": 116,
+    "le": 116,
+    "pow": 116,
+    "conv_general_dilated": 102,
+    "fft": 102,
+    "exp": 96,
+    "custom_jvp_call": 92,
+    "or": 90,
+    "min": 84,
+    "stop_gradient": 84,
+    "dot_general": 81,
+    "atan2": 68,
+    "rem": 68,
+    "dynamic_update_slice": 66,
+    "sin": 60,
+    "cos": 60,
+    "floor": 48,
+    "triangular_solve": 48,
+    "split": 44,
+    "rev": 33,
+    "conj": 33,
+    "lu": 12,
+    "custom_linear_solve": 12,
+    "sort": 12,
+    "scatter": 11,
+    "real": 11,
+    "imag": 11,
+    "complex": 11
+   },
+   "shapes": {
+    "custom_jvp_call": [
+     [
+      "float32[8,2,2]"
+     ],
+     [
+      "float32[8]",
+      "float32[8]"
+     ]
+    ],
+    "scatter-add": [
+     [
+      "float32[128,128]",
+      "int32[0]"
+     ],
+     [
+      "float32[128,128]",
+      "int32[8,18496,2]"
+     ],
+     [
+      "float32[8,9,9]",
+      "int32[8,66564,2]"
+     ]
+    ],
+    "dot_general": [
+     [
+      "float32[8,2,1]",
+      "float32[8,2,2]"
+     ],
+     [
+      "float32[8,2,2]",
+      "float32[8,2,16384]"
+     ],
+     [
+      "float32[8,2,2]",
+      "float32[8,2,18496]"
+     ],
+     [
+      "float32[8,2,2]",
+      "float32[8,2,1]"
+     ],
+     [
+      "float32[8,2,2]",
+      "float32[8,2,2]"
+     ]
+    ],
+    "gather": [
+     [
+      "float32[128,128]",
+      "int32[0]"
+     ],
+     [
+      "float32[128,128]",
+      "int32[8,18496,2]"
+     ],
+     [
+      "float32[16451]",
+      "int32[1,1]"
+     ],
+     [
+      "float32[16451]",
+      "int32[8,1]"
+     ],
+     [
+      "float32[8,2,2,1]",
+      "int32[8,2,1]"
+     ],
+     [
+      "float32[8,9,9]",
+      "int32[8,66564,2]"
+     ]
+    ],
+    "conv_general_dilated": [
+     [
+      "float32[8,1,128,128]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[8,1,20,20]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[8,1,258,258]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[8,1,9,9]",
+      "~float32[1,1,3,3]"
+     ]
+    ],
+    "fft": [
+     [
+      "complex64[8,136,69]"
+     ],
+     [
+      "float32[8,136,136]"
+     ]
+    ],
+    "scatter": [
+     [
+      "float32[16451]",
+      "int32[1,1]"
+     ],
+     [
+      "float32[16451]",
+      "int32[8,1]"
+     ]
+    ]
+   }
+  },
+  "novamac.hmc.make_scene_log_lik.<locals>.log_lik_scene": {
+   "calls": 6,
+   "seconds": 0.137,
+   "traces": 1,
+   "prims": {
+    "broadcast_in_dim": 214,
+    "add": 140,
+    "convert_element_type": 123,
+    "jit": 122,
+    "slice": 103,
+    "select_n": 97,
+    "transpose": 96,
+    "reshape": 93,
+    "mul": 88,
+    "sub": 85,
+    "div": 78,
+    "squeeze": 70,
+    "eq": 33,
+    "ne": 32,
+    "lt": 30,
+    "concatenate": 25,
+    "scatter-add": 24,
+    "integer_pow": 21,
+    "sqrt": 20,
+    "iota": 13,
+    "and": 12,
+    "unstack": 10,
+    "gather": 10,
+    "or": 10,
+    "stack": 9,
+    "exp": 8,
+    "gt": 8,
+    "pow": 8,
+    "copy": 8,
+    "max": 7,
+    "min": 7,
+    "stop_gradient": 7,
+    "abs": 6,
+    "atan2": 6,
+    "rem": 6,
+    "dot_general": 5,
+    "log": 4,
+    "ge": 4,
+    "le": 4,
+    "floor": 4,
+    "reduce_sum": 4,
+    "triangular_solve": 4,
+    "neg": 3,
+    "sin": 3,
+    "cos": 3,
+    "conv_general_dilated": 3,
+    "pad": 3,
+    "fft": 3,
+    "custom_jvp_call": 2,
+    "lu": 1,
+    "custom_linear_solve": 1,
+    "sort": 1
+   },
+   "shapes": {
+    "dot_general": [
+     [
+      "float32[8,2,2]",
+      "float32[8,2,16384]"
+     ],
+     [
+      "float32[8,2,2]",
+      "float32[8,2,18496]"
+     ],
+     [
+      "float32[8,2,2]",
+      "float32[8,2,1]"
+     ],
+     [
+      "float32[8,2,2]",
+      "float32[8,2,2]"
+     ]
+    ],
+    "custom_jvp_call": [
+     [
+      "float32[8,2,2]"
+     ]
+    ],
+    "scatter-add": [
+     [
+      "float32[128,128]",
+      "int32[0]"
+     ]
+    ],
+    "gather": [
+     [
+      "float32[128,128]",
+      "int32[8,18496,2]"
+     ],
+     [
+      "float32[8,2,2,1]",
+      "int32[8,2,1]"
+     ],
+     [
+      "float32[8,9,9]",
+      "int32[8,66564,2]"
+     ]
+    ],
+    "conv_general_dilated": [
+     [
+      "float32[8,1,20,20]",
+      "~float32[1,1,3,3]"
+     ],
+     [
+      "float32[8,1,258,258]",
+      "~float32[1,1,3,3]"
+     ]
+    ],
+    "fft": [
+     [
+      "complex64[8,136,69]"
+     ],
+     [
+      "float32[8,136,136]"
+     ]
+    ]
+   }
+  },
+  "novamac.jacobian.SceneJacobian.build.<locals>.geometry": {
+   "calls": 1,
+   "seconds": 0.108,
+   "traces": 1,
+   "prims": {
+    "broadcast_in_dim": 44,
+    "add": 23,
+    "squeeze": 21,
+    "slice": 16,
+    "lt": 13,
+    "select_n": 13,
+    "jit": 13,
+    "mul": 12,
+    "sub": 10,
+    "convert_element_type": 9,
+    "gather": 7,
+    "concatenate": 6,
+    "reshape": 6,
+    "div": 5,
+    "iota": 4,
+    "pad": 3,
+    "fft": 3,
+    "round": 2,
+    "max": 2,
+    "min": 2,
+    "reduce_sum": 2,
+    "abs": 1,
+    "scatter-add": 1,
+    "rev": 1
+   },
+   "shapes": {
+    "gather": [
+     [
+      "float32[128,128]",
+      "int32[8,16384,2]"
+     ],
+     [
+      "float32[8,136,136]",
+      "int32[2]"
+     ],
+     [
+      "float32[8,2,2]",
+      "int32[8,3]"
+     ],
+     [
+      "float32[8,2]",
+      "int32[8,2]"
+     ],
+     [
+      "float32[8,9,9]",
+      "int32[8,3]"
+     ],
+     [
+      "float32[8]",
+      "int32[8,1]"
+     ]
+    ],
+    "scatter-add": [
+     [
+      "float32[8,128,128]",
+      "int32[8,16384,2]"
+     ]
+    ],
+    "fft": [
+     [
+      "complex64[8,136,69]"
+     ],
+     [
+      "float32[8,136,136]"
+     ]
+    ]
+   }
+  },
+  "novamac.jacobian.SceneJacobian.build.<locals>.jj": {
+   "calls": 2,
+   "seconds": 0.066,
+   "traces": 1,
+   "prims": {
+    "broadcast_in_dim": 36,
+    "squeeze": 19,
+    "add": 18,
+    "slice": 16,
+    "jit": 11,
+    "mul": 10,
+    "sub": 10,
+    "convert_element_type": 9,
+    "lt": 9,
+    "select_n": 9,
+    "reshape": 6,
+    "concatenate": 5,
+    "gather": 5,
+    "iota": 4,
+    "div": 4,
+    "pad": 3,
+    "fft": 3,
+    "round": 2,
+    "max": 2,
+    "min": 2,
+    "abs": 1,
+    "reduce_sum": 1
+   },
+   "shapes": {
+    "fft": [
+     [
+      "complex64[8,136,69]"
+     ],
+     [
+      "float32[136,136]"
+     ],
+     [
+      "float32[8,136,136]"
+     ]
+    ],
+    "gather": [
+     [
+      "float32[8,128,128]",
+      "int32[8,16384,2]"
+     ],
+     [
+      "float32[8,136,136]",
+      "int32[2]"
+     ],
+     [
+      "float32[8,2,2]",
+      "int32[8,3]"
+     ],
+     [
+      "float32[8,2]",
+      "int32[8,2]"
+     ]
+    ]
+   }
+  },
+  "novamac.hmc.make_nuisance_log_prior.<locals>.call": {
+   "calls": 6,
+   "seconds": 0.059,
+   "traces": 1,
+   "prims": {
+    "slice": 34,
+    "sub": 13,
+    "div": 7,
+    "integer_pow": 7,
+    "mul": 7,
+    "reshape": 6,
+    "add": 6,
+    "reduce_sum": 6,
+    "exp": 3,
+    "log": 3,
+    "stop_gradient": 2,
+    "jit": 1,
+    "max": 1,
+    "min": 1,
+    "concatenate": 1,
+    "stack": 1,
+    "squeeze": 1,
+    "convert_element_type": 1
+   },
+   "shapes": {}
+  }
+ },
+ "all_primitives": {
+  "broadcast_in_dim": 77099,
+  "mul": 48489,
+  "reshape": 43038,
+  "reduce_sum": 21960,
+  "div": 20876,
+  "jit": 17319,
+  "add_any": 16655,
+  "add": 15570,
+  "select_n": 13617,
+  "sub": 12152,
+  "convert_element_type": 8396,
+  "slice": 7037,
+  "conv_general_dilated": 6747,
+  "squeeze": 6561,
+  "neg": 6201,
+  "pad": 4112,
+  "transpose": 4090,
+  "gt": 4067,
+  "eq": 3519,
+  "rev": 3155,
+  "logistic": 2492,
+  "max": 2205,
+  "square": 1964,
+  "concatenate": 1801,
+  "gather": 1698,
+  "lt": 1690,
+  "rsqrt": 1680,
+  "scatter-add": 1596,
+  "dot_general": 1282,
+  "integer_pow": 1150,
+  "ne": 968,
+  "and": 946,
+  "sqrt": 771,
+  "split": 657,
+  "unstack": 608,
+  "stack": 607,
+  "abs": 547,
+  "log": 530,
+  "iota": 490,
+  "exp": 470,
+  "stop_gradient": 448,
+  "pow": 413,
+  "or": 390,
+  "min": 349,
+  "scatter": 339,
+  "ge": 322,
+  "le": 320,
+  "sign": 284,
+  "fft": 276,
+  "custom_jvp_call": 246,
+  "sin": 218,
+  "cos": 218,
+  "rem": 200,
+  "dynamic_update_slice": 174,
+  "floor": 168,
+  "atan2": 168,
+  "triangular_solve": 157,
+  "conj": 102,
+  "copy": 64,
+  "not": 62,
+  "dynamic_slice": 48,
+  "is_finite": 39,
+  "lu": 38,
+  "custom_linear_solve": 38,
+  "sort": 38,
+  "real": 31,
+  "imag": 31,
+  "complex": 31,
+  "reduce_max": 28,
+  "call_hi_primitive": 27,
+  "random_bits": 18,
+  "shift_right_logical": 18,
+  "bitcast_convert_type": 18,
+  "random_split": 14,
+  "expm1": 11,
+  "erf_inv": 10,
+  "scan": 9,
+  "reduce_and": 8,
+  "round": 4,
+  "platform_index": 1,
+  "cond": 1,
+  "cholesky": 1
+ }
+}

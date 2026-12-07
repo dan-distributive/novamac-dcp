@@ -24,10 +24,17 @@ import jax  # noqa: E402
 
 KERNELS = {}            # kernel key -> record
 NORMALIZE = os.environ.get("DEP_TRACE_NORMALIZE") == "1"
+DUMP_DIR = os.environ.get("DEP_TRACE_DUMP")   # write every kernel's IR + reference I/O here (first call)
+if DUMP_DIR:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    os.makedirs(DUMP_DIR, exist_ok=True)
+    # raw uint32 keys: same bits as jax.random.key, but typed keys never cross kernel boundaries
+    jax.random.key = jax.random.PRNGKey
 if NORMALIZE:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from normalize import normalize  # noqa: E402
 _real_jit = jax.jit
+_KEY_USES = {}
 
 
 def _sub_jaxprs(value):
@@ -67,7 +74,10 @@ class JitSpy:
     def __init__(self, fun, *a, **k):
         self._fun = fun
         self._jitted = _real_jit(fun, *a, **k)
-        self._key = _key(fun)
+        key = _key(fun)
+        n = _KEY_USES.get(key, 0)
+        _KEY_USES[key] = n + 1
+        self._key = key if n == 0 else f"{key}#{n}"   # several lambdas can share one qualname
         self._seen = set()
 
     def __call__(self, *args, **kw):
@@ -91,7 +101,37 @@ class JitSpy:
         out = self._jitted(*args, **kw)
         jax.block_until_ready(out)
         rec["seconds"] += time.perf_counter() - t0
+        concrete = not any(isinstance(x, jax.core.Tracer) for x in jax.tree_util.tree_leaves((args, kw)))
+        if not concrete:
+            rec["nested_calls"] = rec.get("nested_calls", 0) + 1   # inlined into a caller's trace
+        if DUMP_DIR and concrete and not rec.get("dumped"):
+            rec["dumped"] = True
+            try:
+                rec["dump"] = self._dump(args, kw, out)
+            except Exception as e:  # noqa: BLE001
+                import traceback
+                rec["dump"] = {"error": repr(e)[:300], "where": traceback.format_exc().splitlines()[-12:]}
         return out
+
+    def _dump(self, args, kw, out):
+        """IR of the jaxpr jit itself traced (no re-trace: some kernels mutate model state while tracing)."""
+        from ir_dump import dump_closed, write_ref
+        import numpy as np
+        closed = self._jitted.trace(*args, **kw).jaxpr
+        leaves = [x for x in jax.tree_util.tree_leaves((args, kw))]
+        n_in = len(closed.jaxpr.invars)
+        if len(leaves) != n_in:
+            leaves = [x for x in leaves if isinstance(x, (jax.Array, np.ndarray, np.generic, float, int, bool))]
+        if len(leaves) != n_in:
+            raise ValueError(f"{len(leaves)} argument leaves for {n_in} jaxpr inputs")
+        name = "_".join(self._key.replace("<locals>.", "").replace("<lambda>", "lambda").replace("#", "_").split(".")[-2:])
+        path = os.path.join(DUMP_DIR, name)
+        stats = dump_closed(closed, leaves, path, n_weights=0, name=name,
+                            values=os.environ.get("DEP_TRACE_VALUES") == "1")
+        outs = jax.tree_util.tree_leaves(out)
+        write_ref(path + ".ref", [(f"in{i}", np.asarray(x)) for i, x in enumerate(leaves)]
+                  + [(f"out{i}", np.asarray(o)) for i, o in enumerate(outs)])
+        return {"name": name, "eqns": stats["eqns"], "prims": len(stats["prims"]), "inputs": n_in, "outputs": len(outs)}
 
     def __getattr__(self, name):
         return getattr(self._jitted, name)
@@ -170,7 +210,9 @@ def main(workload_path, out_path):
                         "prims": dict(v["prims"].most_common()),
                         **({"norm_prims": dict(v["norm_prims"].most_common())} if "norm_prims" in v else {}),
                         "shapes": {p: sorted(s)[:6] for p, s in v["shapes"].items()},
-                        **({"trace_errors": v["trace_errors"]} if "trace_errors" in v else {})}
+                        **({"trace_errors": v["trace_errors"]} if "trace_errors" in v else {}),
+                        **({"dump": v["dump"]} if "dump" in v else {}),
+                        **({"nested_calls": v["nested_calls"]} if "nested_calls" in v else {})}
                     for k, v in sorted(KERNELS.items(), key=lambda kv: -kv[1]["seconds"])},
     }
     all_prims = collections.Counter()

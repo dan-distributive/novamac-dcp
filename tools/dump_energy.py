@@ -26,18 +26,8 @@ import numpy as np  # noqa: E402
 from novamac.host_prior._prior import load_prior  # noqa: E402
 from novamac.testing import make_random_prior  # noqa: E402
 
-from ir_dump import dump  # noqa: E402
+from ir_dump import dump, write_ref  # noqa: E402
 import workload_novamac  # noqa: E402
-
-
-def write_ref(path, arrays):
-    blob, man = bytearray(), []
-    for name, a in arrays:
-        a = np.ascontiguousarray(np.asarray(a, dtype=np.float32 if np.asarray(a).dtype.kind == "f" else None))
-        man.append({"name": name, "offset": len(blob), "shape": list(a.shape), "dtype": str(a.dtype)})
-        blob += a.tobytes()
-    open(path + ".json", "w").write(json.dumps(man))
-    open(path + ".bin", "wb").write(bytes(blob))
 
 
 def main():

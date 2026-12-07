@@ -34,17 +34,19 @@ async function main()
     const gpu = dawn.create([]);
     Object.defineProperty(globalThis.navigator, 'gpu', { value: gpu, configurable: true });
   }
-  const { jax } = require('./jax-js-dcp.js');
+  const { jax } = require(process.env.JAXJS_BUNDLE || './jax-js-dcp.js');
   await jax.init();
   jax.defaultDevice(device);
   const { ir, blob } = loadIR(dir, name);
   const refMan = JSON.parse(fs.readFileSync(path.join(dir, name + '.ref.json'), 'utf8'));
   const refBuf = fs.readFileSync(path.join(dir, name + '.ref.bin'));
   const refBlob = refBuf.buffer.slice(refBuf.byteOffset, refBuf.byteOffset + refBuf.byteLength);
-  const recs = refMan.map((r) => ({ ...r, nbytes: r.shape.reduce((a, b) => a * b, 1) * 4 }));
+  const recs = refMan.map((r) => ({ ...r, nbytes: r.nbytes ?? r.shape.reduce((a, b) => a * b, 1) * 4 }));
   const ins = recs.filter((r) => !r.name.startsWith('out'));
+  ins.forEach((r) => { if (r.dtype === 'float64') throw new Error('float64 input'); });
   const outs = recs.filter((r) => r.name.startsWith('out'));
-  const ref64 = readNpyF64(path.join(dir, name + '.ref64.npy'));
+  const f64Path = path.join(dir, name + '.ref64.npy');
+  const ref64 = fs.existsSync(f64Path) ? readNpyF64(f64Path) : null;
 
   let t0 = performance.now();
   const k = compile(jax, ir, blob, { jit: !argv.includes('--nojit') });
@@ -63,23 +65,40 @@ async function main()
   }
   let off64 = 0;
   const report = [];
+  const TY = { float32: Float32Array, int32: Int32Array, uint32: Uint32Array, bool: Uint8Array };
   outs.forEach((rec, i) =>
   {
-    const f32 = new Float32Array(refBlob, rec.offset, rec.nbytes / 4);
-    const n = f32.length, g = got[i];
-    let maxAbs32 = 0, maxAbs64 = 0, maxRef = 0, refAbs32 = 0;
+    const ref = new TY[rec.dtype](refBlob, rec.offset, rec.nbytes / TY[rec.dtype].BYTES_PER_ELEMENT);
+    const n = ref.length, g = got[i];
+    if (rec.dtype !== 'float32')
+    {
+      let bad = 0;
+      for (let j = 0; j < n; j++)
+        bad += Number(g[j]) !== Number(ref[j]);
+      report.push({ out: rec.name, shape: rec.shape, dtype: rec.dtype, mismatches: bad, of: n });
+      return;
+    }
+    let maxAbs32 = 0, maxAbs64 = 0, maxRef = 0, refAbs32 = 0, nonfinite = 0;
     for (let j = 0; j < n; j++)
     {
-      const r64 = ref64[off64 + j];
-      maxAbs32 = Math.max(maxAbs32, Math.abs(g[j] - f32[j]));
-      maxAbs64 = Math.max(maxAbs64, Math.abs(g[j] - r64));
-      refAbs32 = Math.max(refAbs32, Math.abs(f32[j] - r64));
-      maxRef = Math.max(maxRef, Math.abs(r64));
+      if (!Number.isFinite(g[j]) || !Number.isFinite(ref[j]))
+      {
+        nonfinite += !(Object.is(g[j], ref[j]) || (Number.isNaN(g[j]) && Number.isNaN(ref[j])));
+        continue;
+      }
+      maxAbs32 = Math.max(maxAbs32, Math.abs(g[j] - ref[j]));
+      maxRef = Math.max(maxRef, Math.abs(ref[j]));
+      if (ref64)
+      {
+        const r64 = ref64[off64 + j];
+        maxAbs64 = Math.max(maxAbs64, Math.abs(g[j] - r64));
+        refAbs32 = Math.max(refAbs32, Math.abs(ref[j] - r64));
+      }
     }
     off64 += n;
-    report.push({ out: rec.name, shape: rec.shape, maxRef: +maxRef.toPrecision(4),
-      jsVsJax32: +(maxAbs32 / maxRef).toExponential(2), jsVsF64: +(maxAbs64 / maxRef).toExponential(2),
-      jax32VsF64: +(refAbs32 / maxRef).toExponential(2) });
+    const rel = (v) => +(v / (maxRef || 1)).toExponential(2);
+    report.push({ out: rec.name, shape: rec.shape, maxRef: +maxRef.toPrecision(4), jsVsJax32: rel(maxAbs32),
+      ...(ref64 ? { jsVsF64: rel(maxAbs64), jax32VsF64: rel(refAbs32) } : {}), ...(nonfinite ? { nonfiniteMismatch: nonfinite } : {}) });
   });
   console.log(JSON.stringify({ kernel: name, device, eqns: ir.eqns.length, loadMs: Math.round(tLoad),
     callMs: times.map((t) => Math.round(t)), report }, null, 1));

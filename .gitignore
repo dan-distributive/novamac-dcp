@@ -2,3 +2,5 @@
 upstream/
 notes/*.log
 kernels/
+__pycache__/
+AstroPhot.log

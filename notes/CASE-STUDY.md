@@ -60,6 +60,25 @@ Times are EST.
   `_src.core` this time; wrappers surviving inside `scan` bodies until the pass recursed).
 - Plan v2 written with a v1 -> v2 table so the blog can show what research changed.
 
+## 4. Build: IR, interpreter, parity (2026-12-07, 02:15 to 03:00)
+
+- Dan: "yes execute the plan and only stop if you genuinely get stuck".
+- Claude wrote the IR dumper (`ir_dump.py`, normalised jaxpr as our own JSON plus one weights blob)
+  and a jax-js interpreter (`js/ir-run.js`, one rule per primitive). The U-Net energy and its
+  gradient matched JAX on Metal/WebGPU first time at 128 px (relative error 6e-6, 255 ms a call).
+- `dep_trace.py` got a dump mode: every jitted kernel the real workload calls is written as IR with
+  its real inputs, outputs and (optionally) every intermediate value. 18 kernels at 16 px.
+- First parity sweep: 3 pass, 10 wrong. Claude built tools rather than reading kernels by hand:
+  `bisect.js` (first wrong equation, eager), `jit-bisect.js` (first wrong equation under jit),
+  `reduce.js` (delta-debugs to the fewest equations that still fail), `record.js` (turns that into a
+  standalone jax-js script). Two jax-js bugs came out (see JAXJS-BUGS.md), each with a 15 to 47 line
+  repro and a one-function workaround in the interpreter.
+- The dead end worth telling: hand-written small repros did not reproduce bug 2, and four plausible
+  workarounds failed. What cracked it was asking the data: for each wrong jit output, search the input
+  for that value. The column index was always `constant + runtime`, which named the pad.
+- 128 px trace with the assumed production U-Net (50 min, JAX CPU): `chunk_runner` (the HMC leapfrog
+  scan) is 95% of the time, 16 calls at ~178 s each. That one kernel decides the DCP economics.
+
 ## Gotchas found (running list)
 
 1. `jax.core.ClosedJaxpr` / `jax.core.Jaxpr` are gone from the public `jax.core` in jax 0.12: walk
@@ -75,3 +94,12 @@ Times are EST.
 7. jax-js normal sampling (Box-Muller) differs from JAX (erf_inv): translate JAX's own ops.
 8. Pyodide 314 dropped classic workers; `run_sync` needs JSPI; loader fetches by URL.
 9. Equinox checkpoints store no tree structure: dump a leaf manifest from Python.
+10. jax 0.12 `scan` has no `num_consts`/`num_carry`: it carries `ft_in`/`ft_out` flat trees, either
+    `FTTuple` or `FTPyTree`; `.unpack()` gives the (consts, carry, xs) groups for both.
+11. jax-js uses move semantics: every op consumes its inputs unless given `.ref`. An interpreter needs
+    use counts and moves each value on its last read.
+12. jax-js arrays are lazy even outside jit, so read values with `dataSync()` at the moment they are
+    produced when bisecting.
+13. Node 26 makes `globalThis.navigator` read-only: install dawn.node's GPU with `defineProperty`.
+14. jax-js 0.1.28: eager scatter of an offset-0 slice view reads the wrong data; under jit, padding a
+    broadcast constant can drop the pad mask (JAXJS-BUGS.md). Both have interpreter workarounds.

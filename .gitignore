@@ -5,3 +5,4 @@ kernels/
 __pycache__/
 AstroPhot.log
 results/*/[0-9]*.json
+deck/*.pdf

@@ -1,4 +1,4 @@
-// jax-js-dcp.js: @jax-js/jax 0.1.28 bundle with DCP patches: fast-immediate, tiled-matmul, batch-submit, batch-submit-end, batch-submit-release, shared-pass, bindgroup-cache, shared-pass-dispatch, shared-pass-flush, bindgroup-cache-fn, uniform-cache, uniform-cache-fn, eager-jit, jit-plan-zsb, jit-plan-malloc, jit-plan-exec, jit-plan-fn, jit-plan-call, pool-best-fit, pool-real-size, mem-counters, mem-counters-fn, fast-hash, simplify-cache, simplify-cache-fn, free-steps, jit-lookup, jit-drop-stop-gradient, jit-drop-stop-gradient-fn, split-free-views, split-free-views-fn, attn-routine-enum, attn-routine-prim, attn-shader, attn-shader-case, attn-bind, attn-trace-base, attn-trace-eval, attn-trace-jaxpr, attn-abstract, attn-jit, attn-impl, attn-jvp, attn-nn, attn-nn-gate, core-exports, wgsl-float-literal, wgsl-float-literal-f16, wgsl-float-literal-fn, jit-reindex-identity, jit-broadcast-same-shape, fft-twiddles, fft-twiddles-stage, fft-twiddles-radix, scatter-odometer, scatter-odometer-free, scatter-odometer-index
+// jax-js-dcp.js: @jax-js/jax 0.1.28 bundle with DCP patches: fast-immediate, tiled-matmul, batch-submit, batch-submit-end, batch-submit-release, shared-pass, bindgroup-cache, shared-pass-dispatch, shared-pass-flush, bindgroup-cache-fn, uniform-cache, uniform-cache-fn, eager-jit, jit-plan-zsb, jit-plan-malloc, jit-plan-exec, jit-plan-fn, jit-plan-call, pool-best-fit, pool-real-size, mem-counters, mem-counters-fn, fast-hash, simplify-cache, simplify-cache-fn, free-steps, jit-lookup, jit-drop-stop-gradient, jit-drop-stop-gradient-fn, split-free-views, split-free-views-fn, attn-routine-enum, attn-routine-prim, attn-shader, attn-shader-case, attn-bind, attn-trace-base, attn-trace-eval, attn-trace-jaxpr, attn-abstract, attn-jit, attn-impl, attn-jvp, attn-nn, attn-nn-gate, core-exports, wgsl-float-literal, wgsl-float-literal-f16, wgsl-float-literal-fn, jit-reindex-identity, jit-broadcast-same-shape, fft-twiddles, fft-twiddles-stage, fft-twiddles-radix, scatter-odometer, scatter-odometer-free, scatter-odometer-index, async-cache-inflight, wasm-instance-cache
 var __realSetImmediate = globalThis.setImmediate;
 if (typeof __realSetImmediate === "function" && globalThis.__jaxFastImmediate === true) {
   let spinStart = 0, lastCall = 0;
@@ -3765,14 +3765,26 @@ function runWithCache(cache, key2, thunk) {
     return value;
   }
 }
+const dcpInflight = new WeakMap();
 async function runWithCacheAsync(cache, key2, thunk) {
   const keyStr = JSON.stringify(key2);
   if (cache.has(keyStr)) return cache.get(keyStr);
-  else {
-    const value = await thunk();
-    cache.set(keyStr, value);
-    return value;
+  let pending = dcpInflight.get(cache);
+  if (!pending) dcpInflight.set(cache, pending = new Map());
+  let p = pending.get(keyStr);
+  if (!p) {
+    p = (async () => {
+      try {
+        const value = await thunk();
+        cache.set(keyStr, value);
+        return value;
+      } finally {
+        pending.delete(keyStr);
+      }
+    })();
+    pending.set(keyStr, p);
   }
+  return p;
 }
 function promoteTypes(dtype1, dtype2) {
   if (dtype1 === dtype2) return dtype1;
@@ -9341,8 +9353,11 @@ self.onmessage = (e) => {
               const epoch = this.#pendingWork.get(slot);
               return epoch && this.#workerPool.epoch < epoch;
             })) throw new Error("cannot dispatch synchronously with pending async work");
-            const func = new WebAssembly.Instance(program.module, { env: { memory: this.#memory } }).exports.kernel;
-            func(...ptrs, 0, program.workSize);
+            if (program.dcpMemory !== this.#memory) {
+              program.dcpFunc = new WebAssembly.Instance(program.module, { env: { memory: this.#memory } }).exports.kernel;
+              program.dcpMemory = this.#memory;
+            }
+            program.dcpFunc(...ptrs, 0, program.workSize);
           }
         }
         if (tracing) emitTrace("wasm", traceSourceInfo(exe.source), start, performance.now());

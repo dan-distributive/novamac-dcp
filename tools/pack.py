@@ -51,6 +51,18 @@ def main(src, out):
         if ir.get("weights"):
             raise ValueError(f"{name}: runtime weights inputs are not packed yet")
         kernels[name] = ir
+    # identical kernels (one jitted function called per block, e.g. the hvp probes) are kept once
+    canon, by_hash = {}, {}
+    for name in sorted(kernels):
+        body = {k: v for k, v in kernels[name].items() if k != "name"}
+        h = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+        canon[name] = by_hash.setdefault(h, name)
+    for b in binding.values():
+        b["kernel"] = canon[b["kernel"]]
+    dropped = sorted(n for n in kernels if canon[n] != n)
+    kernels = {n: ir for n, ir in kernels.items() if canon[n] == n}
+    if dropped:
+        print(f"identical kernels merged: {', '.join(dropped)}")
     with open(os.path.join(out, "kernels.json"), "w") as fh:
         json.dump({"format": "novamac-dcp-pack/1", "binding": binding, "kernels": kernels}, fh, separators=(",", ":"))
     with open(os.path.join(out, "weights.bin"), "wb") as fh:

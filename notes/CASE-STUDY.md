@@ -177,6 +177,19 @@ Times are EST.
   read-only buffer per identical constant (jax-js@0.1.37): 1.27 GB, same speed, final state byte-identical
   on wasm; the 32 px wasm run also went from 29 to 16 min. Toward 8 GB laptops (unified memory).
 
+## 10. The first real DCP job (2026-12-07, afternoon)
+
+- Two AWS g4dn T4 workers joined our `meru` group (dcp-worker 8.0.1, one sandbox each); the first worker also served the
+  pack and the supernovae's states on its private IP. Three more supernovae were prepared from setup-only captures
+  (~110 s of Python each). Launched from the office Mac.
+- First launch failed in seconds: `accurate-math.js` read `process.env`, which a sandbox lacks. The rehearsal
+  (`dcp-sim.js`) had hidden `process` from the work function only; it now evaluates every module without it. The work
+  function also never turned on the parity maths in a sandbox (no environment): now on by default.
+- Job QYRT8FMknZTv1WZUHQP7fW: 4 supernovae at 128 px, 4 min 19 s from the first slice to the last result; fresh sandboxes
+  117 s a slice, warm 62 s; object 0 296251.0 / 252638.1 against JAX's 296251.3 / 252638.0.
+- Baselines on the same machine with `tools/time_sample.py` (no recording hooks): JAX on CUDA 366 s end to end.
+- Deck: deck/make_deck.py (style of the 3KIDNAS "Twelve days" deck); blog: blog/build.py.
+
 ## Gotchas found (running list)
 
 1. `jax.core.ClosedJaxpr` / `jax.core.Jaxpr` are gone from the public `jax.core` in jax 0.12: walk
@@ -233,3 +246,5 @@ Times are EST.
     Fixed in jax-js@0.1.37 by sharing identical constants.
 30. WebGPU runs are not run-to-run deterministic (final log density varies in the last printed digit): use
     wasm for byte-identity checks between library versions.
+31. A sandbox has no `process`: guard every `process.env` read in modules a job requires, and rehearse with
+    `process` hidden from those modules, not only from the work function.

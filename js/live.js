@@ -4,7 +4,7 @@
  *          Python run dumped. Input is a replay dir (tools/replay.py + js/replay.js, which writes
  *          binding.json) or a pack (tools/pack.py). Prints the loop's log, per-kernel time, and the
  *          final log densities next to Python's (replay dir only).
- *          Usage: node live.js <replay or pack dir> [cpu|wasm|webgpu] [--segment]
+ *          Usage: node live.js <replay or pack dir> [cpu|wasm|webgpu] [--segment] [--object n]
  * @author  Dan Desjardins, with Claude
  * @date    2026-12-07
  */
@@ -22,7 +22,7 @@ const DAWN = process.env.DAWN_NODE || '/Users/dandesjardins/DCP/dcp-mac-worker/b
 (async () =>
 {
   const argv = process.argv.slice(2);
-  const [dir, device = 'wasm'] = argv.filter((a) => !a.startsWith('--'));
+  const [dir, device = 'wasm'] = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--object');
   if (device === 'webgpu')
   {
     const dawn = require(DAWN);
@@ -37,8 +37,9 @@ const DAWN = process.env.DAWN_NODE || '/Users/dandesjardins/DCP/dcp-mac-worker/b
   const f = (n) => fs.readFileSync(path.join(dir, n));
   if (fs.existsSync(path.join(dir, 'kernels.json')))
   {
+    const obj = `objects/${argv.includes('--object') ? argv[argv.indexOf('--object') + 1] : '0'}`;
     const pack = openPack({ kernelsJson: f('kernels.json').toString(), weights: f('weights.bin'),
-      stateJson: f('state.json').toString(), stateBin: f('state.bin') });
+      stateJson: f(`${obj}/state.json`).toString(), stateBin: f(`${obj}/state.bin`), objectBin: f(`${obj}/object.bin`) });
     source = pack;
     S = pack.state;
     cfg = pack.settings;

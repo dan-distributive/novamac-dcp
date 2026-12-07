@@ -29,8 +29,10 @@ function blobArray(jax, blob, rec)
  *  kernels (tools/pack.py) point every copy of a weight at one offset. Callers get .ref, never the
  *  cached array itself. */
 const sharedConsts = new WeakMap();
-function sharedConst(jax, blob, rec)
+function sharedConst(jax, blobs, rec)
 {
+  // a pack gives { shared, obj }: "obj" constants are the object's data (tools/pack.py)
+  const blob = blobs instanceof ArrayBuffer ? blobs : (rec.obj ? blobs.obj : blobs.shared);
   if (!sharedConsts.has(blob))
     sharedConsts.set(blob, new Map());
   const m = sharedConsts.get(blob);

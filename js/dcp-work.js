@@ -2,7 +2,8 @@
  * @file    dcp-work.js
  *          DCP work function: one slice samples one object (supernova) with novamac's chunk loop on jax-js,
  *          on WebGPU when the worker has it, wasm otherwise. The kernels and their shared weights (a pack
- *          from tools/pack.py) are fetched from arg.base; the object's loop-start state from datum.state.
+ *          from tools/pack.py) are fetched from arg.base; the object's loop-start state and data constants
+ *          from datum.state.
  *          Modules come from job.requires: ./jax-js-dcp, ./ir-run, ./chunk-loop, ./host-prng,
  *          ./kernel-provider, ./pack-load.
  *          Returns the posterior states saved by the loop, the trace the products need, and timing.
@@ -34,12 +35,12 @@ async function novamacWork(datum, arg)
         throw new Error(`fetch ${url}: HTTP ${res.status}`);
       return kind === 'text' ? res.text() : res.arrayBuffer();
     };
-    const [kernelsJson, weights, stateJson, stateBin] = await Promise.all([
+    const [kernelsJson, weights, stateJson, stateBin, objectBin] = await Promise.all([
       get(`${arg.base}/kernels.json`, 'text'), get(`${arg.base}/weights.bin`),
-      get(`${datum.state}/state.json`, 'text'), get(`${datum.state}/state.bin`),
+      get(`${datum.state}/state.json`, 'text'), get(`${datum.state}/state.bin`), get(`${datum.state}/object.bin`),
     ]);
     const tLoad = Date.now();
-    const pack = openPack({ kernelsJson, weights, stateJson, stateBin });
+    const pack = openPack({ kernelsJson, weights, stateJson, stateBin, objectBin });
     const K = makeProvider(jax, pack, { segment: Boolean(arg.segment) });
     const nChunks = pack.state.chunk_bounds.length;
     let chunk = 0;

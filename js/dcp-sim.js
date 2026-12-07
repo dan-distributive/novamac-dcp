@@ -4,7 +4,7 @@
  *          from its source text (as compute.for ships it) with only sandbox-style globals (require of the
  *          job.requires modules, progress, fetch, navigator.gpu; no process, no module), and the pack is
  *          served over HTTP from a local data server. Catches Node-only dependencies before a real job.
- *          Usage: node dcp-sim.js <pack dir> [webgpu|wasm] [--segment]
+ *          Usage: node dcp-sim.js <pack dir> [webgpu|wasm] [--segment] [--object n]
  * @author  Dan Desjardins, with Claude
  * @date    2026-12-07
  */
@@ -19,7 +19,7 @@ const MODULES = ['./jax-js-dcp', './ir-run', './chunk-loop', './host-prng', './k
 (async () =>
 {
   const argv = process.argv.slice(2);
-  const [dir, device = 'webgpu'] = argv.filter((a) => !a.startsWith('--'));
+  const [dir, device = 'webgpu'] = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--object');
   if (device === 'webgpu')
   {
     const dawn = require(DAWN);
@@ -28,8 +28,9 @@ const MODULES = ['./jax-js-dcp', './ir-run', './chunk-loop', './host-prng', './k
   }
   const server = http.createServer((req, res) =>
   {
-    const file = path.join(dir, path.basename(decodeURIComponent(req.url.split('?')[0])));
-    if (!fs.existsSync(file))
+    const root = path.resolve(dir);
+    const file = path.resolve(root, '.' + path.posix.normalize(decodeURIComponent(req.url.split('?')[0])));
+    if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile())
     {
       res.writeHead(404);
       res.end();
@@ -55,7 +56,8 @@ const MODULES = ['./jax-js-dcp', './ir-run', './chunk-loop', './host-prng', './k
     sandboxRequire, progress, undefined, undefined, undefined);
 
   const t0 = Date.now();
-  const result = await work({ id: 'sim-object-0', state: base }, { base, device, segment: argv.includes('--segment') });
+  const obj = argv.includes('--object') ? argv[argv.indexOf('--object') + 1] : '0';
+  const result = await work({ id: `sim-object-${obj}`, state: `${base}/objects/${obj}` }, { base, device, segment: argv.includes('--segment') });
   const wall = (Date.now() - t0) / 1000;
   server.close();
   const gaps = updates.slice(1).map(([t], i) => (t - updates[i][0]) / 1000);

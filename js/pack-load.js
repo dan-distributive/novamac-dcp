@@ -34,12 +34,13 @@ function resolve(v, arrays)
   return v;
 }
 
-/** kernelsJson: text or object; weights, stateBin: ArrayBuffer or Buffer; stateJson: text or object. */
-function openPack({ kernelsJson, weights, stateJson, stateBin })
+/** One job's kernels and one object: kernelsJson, stateJson: text or object; weights, stateBin, objectBin:
+ *  ArrayBuffer or Buffer (objectBin: the object's data constants, tools/pack.py). */
+function openPack({ kernelsJson, weights, stateJson, stateBin, objectBin })
 {
   const k = typeof kernelsJson === 'string' ? JSON.parse(kernelsJson) : kernelsJson;
   const st = typeof stateJson === 'string' ? JSON.parse(stateJson) : stateJson;
-  const blob = toAB(weights), sb = toAB(stateBin);
+  const blob = { shared: toAB(weights), obj: toAB(objectBin) }, sb = toAB(stateBin);
   const arrays = {};
   for (const m of st.arrays)
   {

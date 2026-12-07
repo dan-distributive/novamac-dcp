@@ -60,7 +60,7 @@ def _fixtures():
     _state["tmp"] = tmp
     make = make_prod_prior if PROD else make_random_prior
     _state["prior"] = make(os.path.join(tmp, "prior"), size=SIZE)
-    _state["inputs"], _ = make_synthetic_inputs(size=SIZE)
+    _state["inputs"], _ = make_synthetic_inputs(size=SIZE, seed=int(os.environ.get("NOVAMAC_SEED", "0")))
 
 
 # NOVAMAC_PROFILE picks which sampler branches the run exercises (all at the 16 px test scale):

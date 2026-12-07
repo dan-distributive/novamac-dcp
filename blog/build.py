@@ -79,6 +79,12 @@ html = f"""<!DOCTYPE html>
     <meta property="og:description" content="{DEK}" />
     <meta property="og:url" content="https://people.distributive.network/dandesjardins/jax-to-javascript/" />
     <meta property="og:type" content="article" />
+    <meta property="og:image" content="https://people.distributive.network/dandesjardins/jax-to-javascript/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="627" />
+    <meta property="og:image:alt" content="A supernova on the arm of a spiral galaxy, with the run's numbers: 54 min to 2 min, 8.9 GB to 1.3 GB, same answer" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://people.distributive.network/dandesjardins/jax-to-javascript/og.png" />
     <title>{TITLE}</title>
     {ICON}
     <meta name="description" content="{DEK}" />
@@ -99,6 +105,9 @@ html = f"""<!DOCTYPE html>
     <h1>{TITLE}</h1>
     <p class="dek">{DEK}</p>
     <p class="byline">Dan Desjardins &middot; December 2026 &middot; a CanDIAPL case study</p>
+    <img src="og.png" srcset="og.png 1200w, hero.png 2400w" sizes="(max-width: 760px) 100vw, 720px" width="1200" height="627"
+      alt="A supernova on the arm of a spiral galaxy, with its light curve and the run's numbers"
+      style="display:block;width:100%;height:auto;border-radius:12px;margin:8px 0 28px" />
 
     <p>
       Last month we asked Canadian astronomers in the CanDIAPL program to tell us about workloads that split into many

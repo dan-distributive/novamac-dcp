@@ -134,9 +134,10 @@ So the bar is layered:
 - 2026-12-07. Claim: jax-js@0.1.37 (jit-const-share plus the compile/dispatch patches) changes no result.
   Repro: T4, seed 1 at 32 px, `JAXJS_BUNDLE=<bundle> node live.js kernels/eq-32 wasm --segment` with 0.1.36 and
   the new bundle. Result: confirmed, every result field of live-wasm.json identical (only timings differ).
-- Open (2026-12-07): in that wasm run chain 2 parts from Python (final log density 217849.4 vs 218518.4,
+- ~~Open (2026-12-07): in that wasm run chain 2 parts from Python (final log density 217849.4 vs 218518.4,
   positions 4.8e-3 of spread) while chain 1 matches (1.9e-6); same with 0.1.36, and the same seed matched
-  both chains on WebGPU. Likely a flipped accept decision on the wasm float path: bisect with drift.js shadow.
+  both chains on WebGPU. Likely a flipped accept decision on the wasm float path: bisect with drift.js shadow.~~
+  Closed below (a near-tie accept decision, not a bug).
 - 2026-12-07. Claim: XLA CPU's pow is libm's (correctly rounded bar rare cases), not a float32 polynomial.
   Repro: `ACCURATE_MATH=1 OPS=pow node js/op-sweep.js kernels/op-sweep wasm`. Result: confirmed; XLA is 99.4%
   correctly rounded, max 1 ULP. Fix: pow in float64 on wasm (jax-js supports float64 there; frexp exact,
@@ -176,3 +177,37 @@ So the bar is layered:
   Fix (jax-js-dcp patch wasm-exact-madd, default on): plain mul then add, IEEE on every CPU. Cost: 16 px
   live wasm 75.4 -> 76.1 s (noise). Results change at the last bit (positions 2.36e-6 -> 2.44e-6 chain 1).
   Opt back in: `globalThis.__jaxRelaxedMadd = true`.
+- 2026-12-07. Claim: chain 2's parting at 32 px seed 1 on wasm is one accept decision flipped by float32
+  noise. Repro: T4, re-recorded (`REPLAY_AT=search NOVAMAC_PROFILE=fast NOVAMAC_SIZE=32 NOVAMAC_SEED=1
+  NOVAMAC_SAMPLE_SEED=1 python replay.py workload_novamac.py ../kernels/eq-32`; replay 64/64); old code
+  (5143763) and new code both give 217849.4 vs 218518.4; `DRIFT_DUMP=77 node js/drift.js kernels/eq-32 shadow
+  wasm --segment`. Result: confirmed. No discrete output flips; inputs drift from call 25 (max 16k ULP of the
+  state by call 76, log density 0.34 apart). At runner call 77, chain 2's last two HMC steps: jax-js log alpha
+  -0.047 and -0.078 (accept prob 0.954, 0.925), Python +0.266 and +0.141 (accept 1). The uniform draw was above
+  0.954, so jax-js rejected where Python accepted (log density stays 217847.8; Python moves to 218207.3, 218516.8).
+  log alpha is a difference of two energies near 2.2e5 in float32, whose ULP is 1/64 nat, so drift of that size
+  moves it by 0.3. Expected MCMC behaviour on a long float32 run, not a defect. On WebGPU the same seed matches
+  both chains (seeds sweep below). The bar for long runs stays the posterior, not the trajectory.
+- 2026-12-07. Claim: the arm-measured orders hold on x86 (T4, Xeon 8259CL, jax 0.12.1). Repro: per-equation
+  attribution on the 32 px recording (`ACCURATE_MATH=1 node js/eqn-attr.js kernels/eq-32 make_log_parts_lambda
+  wasm`, notes/par/eqn-attr-32-x86.txt) and emulation of candidate orders. Result: partly struck. pow (0.3 ->
+  0.0 eps) and the FTZ hold. Complex multiply contracts differently: x86 re = fma(a, c, -bd), arm re =
+  fma(-b, d, ac), im = fma(a, d, bc) on both (100% each): now selected by XLA_CPU (x86 default, arm for
+  recordings made on Apple silicon). Conv: no sequential order (all 9! tap orders, best 80%), lane or tree
+  order matches x86, so x86 keeps jax-js's order (0.9 eps). The 8-lane sum rule leaves one x86 sum (#1084,
+  8192 -> 1) at 0.7 eps (5.5 without the rule); 60 random jnp.sum trials match no candidate exactly (best 78%),
+  so the x86 order is still unknown. Remaining on x86: fft 1.8, conv 0.9, div 0.8 (opt-in exact), one sum
+  0.7, one exp 0.4 eps; everything else bit-exact.
+- 2026-12-07. Claim: the parity pass (pow, FTZ, FMA emulation, exact madd, jax-js@0.1.38) changes no
+  published WebGPU result. Repro: T4, `SIZE=32 bash tools/seeds.sh 1 2 3 4 5 6` (notes/par/seeds-32-after.txt).
+  Result: confirmed. All 12 final log densities equal the published seeds table to print precision, positions
+  vs Python 2.1e-6 to 1.2e-5 of the spread, 33-56 s per seed on WebGPU vs 180-201 s JAX CPU. The FMA and
+  float64 rules are wasm-only, so WebGPU output is unchanged by design.
+- 2026-12-07. Claim: 128 px on WebGPU still gives js 296251.0 / 252638.0 (Python 296251.3 / 252638.0).
+  Repro: new T4 VM (driver 580.196.07, Dawn webgpu 0.6.2), pack rebuilt from kernels/replay-128p (byte-identical
+  with the committed pack.py), `node js/live.js kernels/pack-128p webgpu --segment` (notes/par/live-128p-*.log).
+  Result: partly struck. This VM gives 296250.6 / 252637.6 (2e-6 relative to Python), 1:38 wall, 3.4 GB RSS,
+  repeatable run to run, the same with FTZ off, with the pre-pass code (83d7c3d) and with the M5 code (9886b4a):
+  the shift comes from the GPU platform of the new VM, not from the parity pass. The two runs already differ at
+  step 8 (accept probability 3.18e-22 vs 2.25e-22). WebGPU numerics depend on driver and Dawn build: compare
+  posteriors across machines, byte identity only on one machine.

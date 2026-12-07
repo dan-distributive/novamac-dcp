@@ -155,8 +155,14 @@ Times are EST.
   (fixed, jax-js@0.1.35).
 - XLA CPU's float sum order, read off its outputs: a trailing axis of length 8k is summed in 8 strided
   lanes and a halving tree, other sums sequentially. Doing the same makes every sum bit-exact on wasm.
-- Where it stands: in the log-likelihood kernel every equation but fft, conv and one complex multiply is
-  bit-exact with XLA on wasm; final log densities match Python's to print precision at 16, 32 and 128 px.
+- XLA CPU also flushes subnormals and fuses multiply-adds, in a CPU-dependent order (complex products,
+  conv taps in 4 FMA lanes on Apple silicon). Emulated on wasm with float64 (a float32 product is exact
+  in float64): pow, conv and complex products become exact; pow 76.7% -> 99.4% bit-identical over 1M
+  inputs.
+- Where it stands: in the log-likelihood kernel every equation but the fft (1.8-2.2 eps) and division
+  (0.8 eps) is bit-exact with XLA on wasm; on Intel also one conv and one long sum (XLA's x86 order not
+  found). Final log densities match Python's to print precision at 16, 32 and 128 px, except one 32 px
+  wasm chain that parts at a near-tie Metropolis decision (accept probability 0.95 vs 1).
 
 ## 9. Performance and memory, without moving the numbers (2026-12-07)
 
@@ -245,6 +251,13 @@ Times are EST.
     size and keeps for the life of the jit cache: one zeros buffer per jitted function, not one in total.
     Fixed in jax-js@0.1.37 by sharing identical constants.
 30. WebGPU runs are not run-to-run deterministic (final log density varies in the last printed digit): use
-    wasm for byte-identity checks between library versions.
+    wasm for byte-identity checks between library versions. Across machines it is larger: a fresh T4 VM
+    (another driver and Dawn build) moved the 128 px result by 0.4 (2e-6 relative) with identical code.
 31. A sandbox has no `process`: guard every `process.env` read in modules a job requires, and rehearse with
     `process` hidden from those modules, not only from the work function.
+32. Inside `jit`, jax-js tracers have no `device`: a `x.device === 'webgpu'` guard is false while tracing,
+    so fall back to `jax.defaultDevice()` or a wasm-only float64 path leaks onto WebGPU.
+33. XLA CPU's fused multiply-add order differs between arm and x86: a bit-exact port is exact for one
+    CPU. Record the reference on the CPU you compare against.
+34. Bit-exact kernels still part trajectories at near-tie accept/reject decisions once float32 state drift
+    builds up (energies near 2e5 are quantised to 1/64): compare posteriors, not trajectories.

@@ -199,6 +199,14 @@ async function main()
         console.log(`call ${String(seq).padStart(3)} ${JSON.stringify(logical).padEnd(36)} in max ${String(maxIn).padStart(9)} ULP`
           + ` | out max ${String(maxOut).padStart(9)} ULP${flips.length ? ` | FLIPS ${flips.join(', ')}` : ''}`);
         report.calls.push({ seq, logical, inputs: inD, outputs: outD });
+        // DRIFT_DUMP=77,78: the raw JS and Python values of every non-state output at those calls (decision margins)
+        if ((process.env.DRIFT_DUMP || '').split(',').includes(String(seq)))
+          outs.forEach((o, i) =>
+          {
+            const label = i === 0 ? 'out0' : (keys[i - 1] || `out${i}`);
+            if (i > 0)
+              console.log(`  dump ${seq} ${label}\n    js ${Array.from(o.data).join(' ')}\n    py ${Array.from(rec_(c.seq, i, 'out').data).join(' ')}`);
+          });
         seq++;
         return outs;
       },

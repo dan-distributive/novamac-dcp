@@ -331,7 +331,7 @@ header(s, "Parity · the maths", "Maths that matches XLA, not just JavaScript's"
 text(s, X0, 1.94, 5.6, 0.33, "Transcendentals: error at the 99th percentile", size=15, bold=True, color=INK)
 text(s, X0, 2.3, 5.6, 0.3, "ULPs against float64 truth, 1 million inputs per op, WebAssembly", size=10.5,
      color=BODY)
-ops = [("log", 4590, 1), ("sin, cos", 700, 1), ("erf_inv", 48, 3), ("exp", 47, 1),
+ops = [("log", 4590, 1), ("sin, cos", 700, 1), ("pow", 409, 0), ("erf_inv", 48, 3), ("exp", 47, 1),
        ("atan2", 22, 1), ("logistic", 9, 1)]
 yy = 2.7
 for i, (op, before, after) in enumerate(ops):
@@ -339,7 +339,7 @@ for i, (op, before, after) in enumerate(ops):
     text(s, X0, y + 0.03, 1.1, 0.3, op, size=11.5, color=INK, font="JetBrains Mono")
     lo, hi = math.log10(0.5), math.log10(5000)
     wb = 3.6 * (math.log10(before) - lo) / (hi - lo)
-    wa = 3.6 * (math.log10(after) - lo) / (hi - lo)
+    wa = 3.6 * (math.log10(after) - lo) / (hi - lo) if after else 0.03
     bar(s, X0 + 1.15, y + 0.02, wb, 0.17, SILVER)
     bar(s, X0 + 1.15, y + 0.21, wa, 0.17, GOLD)
     text(s, X0 + 1.15 + wb + 0.1, y - 0.01, 1.2, 0.25, f"{before:,}", size=10, color=BODY, font="JetBrains Mono")
@@ -352,17 +352,18 @@ text(s, x2, 1.94, 5.5, 0.33, "Log likelihood, the whole kernel", size=15, bold=T
 text(s, x2, 2.3, 5.5, 0.3, "Error against XLA, 99th percentile, in float32 epsilons of the output", size=10.5,
      color=BODY)
 steps = [("jax-js as is", 41, SILVER), ("+ accurate exp, log", 33, GOLD_L), ("+ exact pow", 9.9, GOLD_L),
-         ("+ XLA's sum order", 7.5, GOLD)]
+         ("+ XLA's sum order", 7.5, GOLD_L), ("+ XLA's FMAs, conv", 7.0, GOLD)]
 for i, (lab, v, c) in enumerate(steps):
-    y = 2.7 + i * 0.5
+    y = 2.7 + i * 0.42
     text(s, x2, y + 0.03, 2.0, 0.3, lab, size=11.5, color=INK)
     bar(s, x2 + 2.05, y + 0.04, 2.9 * v / 41, 0.3, c)
     text(s, x2 + 2.05 + 2.9 * v / 41 + 0.1, y + 0.05, 0.8, 0.3, f"{v:g}", size=10.5, color=BODY,
          font="JetBrains Mono")
-card(s, x2, 4.85, 5.5, 1.55)
-text(s, x2 + 0.24, 5.02, 5.1, 0.3, "Found by reading the outputs, not the docs", size=13, bold=True, color=INK)
-text(s, x2 + 0.24, 5.38, 5.1, 1.0, [
-    "XLA sums a long last axis in 8 strided lanes then a halving tree; copying that makes every sum bit-exact",
+card(s, x2, 4.82, 5.5, 2.0)
+text(s, x2 + 0.24, 4.99, 5.1, 0.3, "Found by reading the outputs, not the docs", size=13, bold=True, color=INK)
+text(s, x2 + 0.24, 5.35, 5.1, 1.4, [
+    "XLA sums a long last axis in 8 strided lanes then a halving tree; copying that makes the sums bit-exact",
+    "XLA fuses multiply-adds and flushes subnormals; emulating both on wasm makes pow, conv and complex products exact",
     "Apple's GPU compiler re-associates float maths, so exact steps use integer arithmetic",
 ], size=10.5, color=BODY, line=14, bullets=True)
 order.append(s._element)
@@ -508,8 +509,8 @@ nxt = [("Production settings", "Confirm the prior and sampler configuration with
        ("Posterior statistics", "Compare posteriors over many supernovae and seeds, not only final states"),
        ("Laptops and school GPUs", "Trim host memory so one supernova fits an 8 GB machine; test on Windows "
                                    "and Mac workers"),
-       ("Last parity items", "FFT and convolution sum order; one wasm chain that parts from JAX; GPU "
-                             "run-to-run determinism"),
+       ("Last parity items", "FFT order and XLA's x86 conv and sum order; posteriors, not trajectories, "
+                             "past near-tie decisions"),
        ("Scale", "~100,000 LSST supernovae: one slice each, spread over idle GPUs"),
        ("Reuse", "The same tools for other JAX science codes in the CanDIAPL inventory")]
 for i, (h, b) in enumerate(nxt):
@@ -519,13 +520,13 @@ order.append(s._element)
 # 12. Model (template), then backup
 s = new_slide()
 header(s, "Backup · parity ledger", "Where JAX and jax-js still differ, and by how much")
-ledger = [("Every equation but three", "bit-exact with XLA", "log-likelihood kernel, wasm, XLA's own inputs"),
-          ("FFT", "2.2 ε", "different butterfly order"),
-          ("Convolution", "0.9 ε", "different summation order"),
-          ("Complex multiply", "0.7 ε", "XLA fuses differently"),
+ledger = [("Every other equation", "bit-exact with XLA", "log-likelihood kernel, wasm, XLA's inputs: pow, FMAs, sums"),
+          ("FFT", "1.8-2.2 ε", "different butterfly order; not worth reproducing"),
+          ("Division", "0.8 ε", "reciprocal multiply; exact mode is opt-in (+55% memory)"),
+          ("Conv, one sum (x86 only)", "0.7-0.9 ε", "XLA's x86 order not found; exact against Apple silicon"),
           ("Division on Apple GPUs", "1 ULP", "Metal divides by multiplying by a reciprocal; exact on wasm"),
           ("WebGPU run to run", "last digit", "GPU reductions are not ordered; wasm is deterministic"),
-          ("One wasm chain at 32 px", "parts at a decision", "same with 0.1.36; WebGPU matches; under study")]
+          ("One wasm chain at 32 px", "one near-tie", "accept prob 0.95 vs 1 after float32 drift; WebGPU matches")]
 for i, (a, b, c) in enumerate(ledger):
     y = 1.95 + i * 0.55
     card(s, X0, y, W_FULL, 0.47)

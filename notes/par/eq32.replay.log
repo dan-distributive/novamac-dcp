@@ -1,0 +1,88 @@
+  call  17 ["runner",[1,true,true,false,false]]       make_chunk_runner_single_chain       ok
+  call  18 ["runner",[1,true,true,false,false]]       make_chunk_runner_single_chain       ok
+  call  19 ["runner",[1,true,true,false,false]]       make_chunk_runner_single_chain       ok
+  call  20 ["runner",[1,true,true,false,false]]       make_chunk_runner_single_chain       ok
+  call  21 ["runner",[1,true,true,false,false]]       make_chunk_runner_single_chain       ok
+  call  22 ["runner",[1,true,true,false,false]]       make_chunk_runner_single_chain       ok
+[loop] chain 0 after the first trial step at t=0.667: log likelihood -6485.36, log prior 15.9758
+[loop] initial step sizes [0.400 0.400], non-scene [3.20 3.20]
+  call  23 "tweedie"                                  sample_lambda_1                      ok
+  call  24 ["runner",[8,true,true,false,true]]        make_chunk_runner_single_chain_1     ok
+  call  25 ["score",true]                             make_score_fn_single                 ok
+[loop] step 8/80 t=0.667 [warmup] 0.0 s | acc [0.125 0.00] | eps [0.0400 0.0400] | logp [-5.52e+3 -7.50e+3] | nuis acc [0.00 0.00] eps [0.320 0.320]
+  call  26 ["runner",[8,true,true,false,true]]        make_chunk_runner_single_chain_1     ok
+  call  27 ["renoise",true]                           make_renoise_fn_single               ok
+[loop] re-noise proposal at step 16 (t=0.667): accepted [0.00 0.00]
+  call  28 ["score",true]                             make_score_fn_single                 ok
+  call  29 "tweedie"                                  sample_lambda_1                      ok
+[loop] step 16/80 t=0.667 [warmup] 0.0 s | acc [0.998 1.00] | eps [0.0720 0.0720] | logp [-5.44e+3 -6.17e+3] | nuis acc [1.00 1.00] eps [0.576 0.576]
+  call  30 ["hvp","sky"]                              make_block_curvature_fn_hvp_diag_1   ok
+  call  31 ["hvp","sky"]                              make_block_curvature_fn_hvp_diag_1   ok
+[loop] released sky at step 16 (t=0.646, ratio 220)
+  call  32 ["hvp","alignment"]                        make_block_curvature_fn_hvp_diag_2   ok
+  call  33 ["hvp","alignment"]                        make_block_curvature_fn_hvp_diag_2   ok
+  call  34 ["hvp","alignment"]                        make_block_curvature_fn_hvp_diag_2   ok
+  call  35 ["hvp","alignment"]                        make_block_curvature_fn_hvp_diag_2   ok
+[loop] released alignment at step 16 (t=0.646, ratio 0.00611)
+  call  36 ["hvp","ps_flux"]                          make_block_curvature_fn_hvp_diag_3   ok
+  call  37 ["hvp","ps_flux"]                          make_block_curvature_fn_hvp_diag_3   ok
+[loop] released ps_flux at step 16 (t=0.646, ratio 0.000570)
+  call  38 ["hvp","ps_center"]                        make_block_curvature_fn_hvp_diag_4   ok
+  call  39 ["hvp","ps_center"]                        make_block_curvature_fn_hvp_diag_4   ok
+  call  40 ["hvp","ps_center"]                        make_block_curvature_fn_hvp_diag_4   ok
+  call  41 ["hvp","ps_center"]                        make_block_curvature_fn_hvp_diag_4   ok
+[loop] released ps_center at step 16 (t=0.646, ratio 0.0000814)
+  call  42 "tweedie"                                  sample_lambda_1                      ok
+  call  43 "jj"                                       build_jj                             ok
+[loop] mass matrix and Jacobian diagonal refreshed at step 16: diag(JJ^T) median 0.0135 -> 0.0252
+  call  44 ["runner",[8,true,true,false,false]]       make_chunk_runner_single_chain_2     ok
+  call  45 "gibbs"                                    make_linear_gibbs_fn_single          ok
+  call  46 ["score",true]                             make_score_fn_single                 ok
+[loop] step 24/80 t=0.500 [anneal] 0.0 s | acc [1.00 1.00] | eps [0.101 0.101] | logp [-4.50e+3 -5.18e+3] | nuis acc [0.897 0.377] eps [0.680 0.0378] | gibbs acc [1.00 1.00]
+  call  47 ["hvp","psf"]                              make_block_curvature_fn_hvp_diag_5   ok
+  call  48 ["hvp","psf"]                              make_block_curvature_fn_hvp_diag_5   ok
+  call  49 ["hvp","psf"]                              make_block_curvature_fn_hvp_diag_5   ok
+  call  50 ["hvp","psf"]                              make_block_curvature_fn_hvp_diag_5   ok
+  call  51 ["hvp","psf"]                              make_block_curvature_fn_hvp_diag_5   ok
+  call  52 ["hvp","psf"]                              make_block_curvature_fn_hvp_diag_5   ok
+  call  53 ["hvp","psf"]                              make_block_curvature_fn_hvp_diag_5   ok
+  call  54 ["hvp","psf"]                              make_block_curvature_fn_hvp_diag_5   ok
+[loop] released psf at step 24 (t=0.479, ratio 0.402)
+  call  55 ["runner",[8,true,true,false,false]]       make_chunk_runner_single_chain_2     ok
+  call  56 "gibbs"                                    make_linear_gibbs_fn_single          ok
+  call  57 ["renoise",true]                           make_renoise_fn_single               ok
+[loop] re-noise proposal at step 32 (t=0.333): accepted [0.00 0.00]
+  call  58 ["score",true]                             make_score_fn_single                 ok
+  call  59 "tweedie"                                  sample_lambda_1                      ok
+[loop] step 32/80 t=0.333 [anneal] 0.0 s | acc [0.976 0.979] | eps [0.141 0.141] | logp [-2.90e+3 -3.04e+3] | nuis acc [0.0543 0.505] eps [0.0612 0.00340] | gibbs acc [1.00 1.00]
+  call  60 ["runner",[8,true,true,false,false]]       make_chunk_runner_single_chain_2     ok
+  call  61 "gibbs"                                    make_linear_gibbs_fn_single          ok
+  call  62 ["score",true]                             make_score_fn_single                 ok
+[loop] step 40/80 t=0.167 [anneal] 0.0 s | acc [0.975 0.989] | eps [0.198 0.198] | logp [1.66e+4 1.55e+4] | nuis acc [0.646 0.999] eps [0.0612 0.00612] | gibbs acc [1.00 1.00]
+  call  63 ["runner",[8,true,true,false,false]]       make_chunk_runner_single_chain_2     ok
+  call  64 "gibbs"                                    make_linear_gibbs_fn_single          ok
+  call  65 ["score",true]                             make_score_fn_single                 ok
+  call  66 "tweedie"                                  sample_lambda_1                      ok
+[loop] step 48/80 t=0.000 [anneal] 0.0 s | acc [0.969 0.989] | eps [0.277 0.277] | logp [2.15e+5 2.06e+5] | nuis acc [0.999 0.999] eps [0.110 0.0110] | gibbs acc [1.00 1.00]
+[loop] hold starts: step size x0.8 -> [0.221 0.221]
+  call  67 ["runner",[8,true,true,false,true]]        make_chunk_runner_single_chain_1     ok
+  call  68 "gibbs"                                    make_linear_gibbs_fn_single          ok
+  call  69 ["score",true]                             make_score_fn_single                 ok
+[loop] step 56/80 t=0.000 [hold] 0.0 s | acc [1.00 1.00] | eps [0.310 0.310] | logp [2.18e+5 2.08e+5] | nuis acc [0.852 1.00] eps [0.159 0.0159] | gibbs acc [1.00 1.00]
+  call  70 ["runner",[8,true,true,false,true]]        make_chunk_runner_single_chain_1     ok
+  call  71 "gibbs"                                    make_linear_gibbs_fn_single          ok
+  call  72 ["score",true]                             make_score_fn_single                 ok
+[loop] step sizes frozen at step 64: [0.266 0.266]
+  call  73 "tweedie"                                  sample_lambda_1                      ok
+[loop] step 64/80 t=0.000 [hold] 0.0 s | acc [1.00 1.00] | eps [0.266 0.266] | logp [2.22e+5 2.13e+5] | nuis acc [0.818 0.999] eps [0.123 0.0123] | gibbs acc [1.00 1.00]
+  call  74 ["runner",[8,true,true,false,true]]        make_chunk_runner_single_chain_1     ok
+  call  75 "gibbs"                                    make_linear_gibbs_fn_single          ok
+  call  76 ["score",true]                             make_score_fn_single                 ok
+[loop] step 72/80 t=0.000 [hold] 0.0 s | acc [1.00 1.00] | eps [0.266 0.266] | logp [2.25e+5 2.16e+5] | nuis acc [0.606 0.251] eps [0.123 0.0123] | gibbs acc [1.00 1.00]
+  call  77 ["runner",[8,true,true,false,true]]        make_chunk_runner_single_chain_1     ok
+  call  78 "gibbs"                                    make_linear_gibbs_fn_single          ok
+  call  79 ["score",true]                             make_score_fn_single                 ok
+  call  80 "tweedie"                                  sample_lambda_1                      ok
+[loop] step 80/80 t=0.000 [hold] 0.0 s | acc [1.00 1.00] | eps [0.266 0.266] | logp [2.27e+5 2.19e+5] | nuis acc [0.339 0.376] eps [0.123 0.0123] | gibbs acc [1.00 1.00]
+
+replay: 64 calls matched in order, 0 with input mismatches, 0 recorded calls never made

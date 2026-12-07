@@ -1,0 +1,62 @@
+[loop] chain 0 after the first trial step at t=0.667: log likelihood -6485.36, log prior 15.9758
+[loop] initial step sizes [0.400 0.400], non-scene [3.20 3.20]
+[loop] step 8/80 t=0.667 [warmup] 31.5 s | acc [0.125 1.40e-45] | eps [0.0400 0.0400] | logp [-5.52e+3 -7.50e+3] | nuis acc [1.40e-45 1.40e-45] eps [0.320 0.320]
+[loop] re-noise proposal at step 16 (t=0.667): accepted [0.00 0.00]
+[loop] step 16/80 t=0.667 [warmup] 18.1 s | acc [0.998 1.00] | eps [0.0720 0.0720] | logp [-5.44e+3 -6.17e+3] | nuis acc [1.00 1.00] eps [0.576 0.576]
+[loop] released sky at step 16 (t=0.646, ratio 220)
+[loop] released alignment at step 16 (t=0.646, ratio 0.00611)
+[loop] released ps_flux at step 16 (t=0.646, ratio 0.000570)
+[loop] released ps_center at step 16 (t=0.646, ratio 0.0000814)
+[loop] mass matrix and Jacobian diagonal refreshed at step 16: diag(JJ^T) median 0.0135 -> 0.0252
+[loop] step 24/80 t=0.500 [anneal] 36.1 s | acc [1.00 1.00] | eps [0.101 0.101] | logp [-4.50e+3 -5.18e+3] | nuis acc [0.897 0.377] eps [0.680 0.0378] | gibbs acc [1.00 1.00]
+[loop] released psf at step 24 (t=0.479, ratio 0.402)
+[loop] re-noise proposal at step 32 (t=0.333): accepted [0.00 0.00]
+[loop] step 32/80 t=0.333 [anneal] 29.1 s | acc [0.976 0.979] | eps [0.141 0.141] | logp [-2.90e+3 -3.04e+3] | nuis acc [0.0542 0.505] eps [0.0612 0.00340] | gibbs acc [1.00 1.00]
+[loop] step 40/80 t=0.167 [anneal] 28.7 s | acc [0.975 0.990] | eps [0.198 0.198] | logp [1.66e+4 1.55e+4] | nuis acc [0.646 0.999] eps [0.0612 0.00612] | gibbs acc [1.00 1.00]
+[loop] step 48/80 t=0.000 [anneal] 28.6 s | acc [0.958 0.985] | eps [0.277 0.277] | logp [2.15e+5 2.06e+5] | nuis acc [0.999 0.999] eps [0.110 0.0110] | gibbs acc [1.00 1.00]
+[loop] hold starts: step size x0.8 -> [0.221 0.221]
+[loop] step 56/80 t=0.000 [hold] 17.9 s | acc [0.989 0.994] | eps [0.310 0.310] | logp [2.18e+5 2.08e+5] | nuis acc [0.852 0.999] eps [0.159 0.0159] | gibbs acc [1.00 1.00]
+[loop] step sizes frozen at step 64: [0.266 0.266]
+[loop] step 64/80 t=0.000 [hold] 17.9 s | acc [1.00 1.00] | eps [0.266 0.266] | logp [2.22e+5 2.13e+5] | nuis acc [0.819 0.998] eps [0.123 0.0123] | gibbs acc [1.00 1.00]
+[loop] step 72/80 t=0.000 [hold] 17.9 s | acc [1.00 1.00] | eps [0.266 0.266] | logp [2.25e+5 2.16e+5] | nuis acc [0.606 0.251] eps [0.123 0.0123] | gibbs acc [1.00 1.00]
+[loop] step 80/80 t=0.000 [hold] 17.8 s | acc [1.00 0.981] | eps [0.266 0.266] | logp [2.27e+5 2.18e+5] | nuis acc [0.339 0.376] eps [0.123 0.0123] | gibbs acc [1.00 1.00]
+
+chunk loop on jax-js/wasm (segmented): 326.2 s
+  make_chunk_runner_single_chain_2           4 calls    122.5 s  (first 36.1 s)
+  make_chunk_runner_single_chain_1           6 calls    121.1 s  (first 31.5 s)
+  make_chunk_runner_single_chain             6 calls     31.8 s  (first 11.7 s)
+  make_linear_gibbs_fn_single                8 calls      8.9 s  (first 2.6 s)
+  make_score_fn_single                      10 calls      8.8 s  (first 1.5 s)
+  make_block_curvature_fn_hvp_diag_5         8 calls      8.4 s  (first 1.3 s)
+  sample_lambda_1                            7 calls      4.9 s  (first 1.0 s)
+  make_renoise_fn_single                     2 calls      4.5 s  (first 3.1 s)
+  make_block_curvature_fn_hvp_diag_2         4 calls      4.4 s  (first 1.4 s)
+  make_block_curvature_fn_hvp_diag_4         4 calls      4.3 s  (first 1.3 s)
+  make_block_curvature_fn_hvp_diag_1         2 calls      3.7 s  (first 2.7 s)
+  make_block_curvature_fn_hvp_diag_3         2 calls      2.4 s  (first 1.4 s)
+  build_jj                                   1 calls      0.1 s  (first 0.1 s)
+final log density per chain: js 227331.0 217849.4  python 227330.8 218518.4
+final positions vs python, max |diff| / spread per chain: 1.9e-6 4.8e-3
+	Command being timed: "node --max-old-space-size=12000 live.js /home/ubuntu/novamac-dcp/kernels/eq-32 wasm --segment"
+	User time (seconds): 417.28
+	System time (seconds): 6.11
+	Percent of CPU this job got: 129%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 5:26.76
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 3241624
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 30
+	Minor (reclaiming a frame) page faults: 2772798
+	Voluntary context switches: 40714
+	Involuntary context switches: 2099
+	Swaps: 0
+	File system inputs: 4024
+	File system outputs: 72
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

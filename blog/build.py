@@ -15,7 +15,7 @@ TIMES = [("JAX on 8 CPU cores", 54.3 * 60, "54.3 min", "ref"),
          ("JAX on the T4 GPU (CUDA)", 365.6, "6.1 min", "ref"),
          ("jax-js on DCP, fresh worker", 117.1, "1.95 min", "series"),
          ("jax-js on DCP, warm worker", 62.3, "1.04 min", "series")]
-OPS = [("log", 4590, 1), ("sin, cos", 700, 1), ("erf_inv", 48, 3), ("exp", 47, 1), ("atan2", 22, 1),
+OPS = [("log", 4590, 1), ("sin, cos", 700, 1), ("pow", 409, 0), ("erf_inv", 48, 3), ("exp", 47, 1), ("atan2", 22, 1),
        ("logistic", 9, 1)]
 
 
@@ -47,7 +47,7 @@ def ops_svg(width=700, row_h=40, title_w=90):
     for i, (op, before, after) in enumerate(OPS):
         y = i * row_h + 2
         wb = bw * (math.log10(before) - lo) / (hi - lo)
-        wa = bw * (math.log10(after) - lo) / (hi - lo)
+        wa = bw * (math.log10(after) - lo) / (hi - lo) if after else 2.0
         out.append(f'<text class="lbl" x="0" y="{y + 20}">{op}</text>')
         out.append(f'<rect x="{title_w}" y="{y + 3}" width="{wb:.1f}" height="14" rx="3" fill="var(--ref)"/>')
         out.append(f'<text x="{title_w + wb + 8:.1f}" y="{y + 14}">{before:,}</text>')
@@ -181,12 +181,15 @@ html = f"""<!DOCTYPE html>
     <p>
       That chart was the first finding: jax-js's own <code>log</code> was off by thousands of ULPs at the tail. XLA uses
       the classic Cephes algorithms, so we wrote those from plain jax-js operations and they now run on both WebAssembly
-      and WebGPU. <code>exp</code> is 98% bit-identical to XLA's. Three more findings came from reading outputs rather than
+      and WebGPU. <code>exp</code> is 98% bit-identical to XLA's. Four more findings came from reading outputs rather than
       documentation:
     </p>
     <ul>
       <li>XLA sums a long last axis in 8 strided lanes followed by a halving tree, and other axes in order. Doing the
-        same makes every sum in the likelihood bit-exact on WebAssembly.</li>
+        same makes the sums in the likelihood bit-exact on WebAssembly.</li>
+      <li>XLA fuses multiply-adds and flushes tiny (subnormal) numbers to zero. Emulating both on WebAssembly made
+        <code>pow</code>, the convolutions and the complex products bit-exact too. The fused order depends on the CPU
+        that ran JAX (Intel and Apple differ), so the port picks one.</li>
       <li>Apple's GPU compiler re-associates floating-point arithmetic inside fused shaders, which breaks the usual
         trick for accurate sine and cosine. The exact steps now use integer arithmetic, which no compiler re-associates.</li>
       <li>A cache in our own jax-js patches hashed 0, 1e38 and the float32 maximum alike, so a kernel could read a
@@ -306,8 +309,9 @@ const results = await job.exec();</code></pre>
     <p>
       Confirm the production configuration of the prior and the sampler with the novamac author (we used the fast
       profile); compare posteriors over many supernovae rather than final states; trim host memory so one supernova fits
-      an 8 GB school laptop; close the last parity items (FFT and convolution summation order, and one WebAssembly chain
-      that parts from JAX at a decision); and then scale to a real catalogue, one slice per supernova, on whatever GPUs
+      an 8 GB school laptop; close the last parity items (the FFT's order, and how XLA orders convolutions and
+      long sums on Intel CPUs); compare posteriors rather than trajectories, because over a long run float32 noise
+      eventually tips a near-tie accept decision (one 32 px chain on WebAssembly does, at an accept probability of 0.95); and then scale to a real catalogue, one slice per supernova, on whatever GPUs
       and laptops are idle.
     </p>
 

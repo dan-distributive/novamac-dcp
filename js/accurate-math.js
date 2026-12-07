@@ -385,7 +385,8 @@ function install(RULES, jax)
   RULES.reduce_sum = ([x], p) =>
   {
     const nd = x.ndim, n = x.shape[nd - 1];
-    if (x.dtype !== 'float32' || p.axes.length !== 1 || p.axes[0] !== nd - 1 || n % 8 !== 0 || n < 16)
+    if (x.dtype !== 'float32' || p.axes.length !== 1 || p.axes[0] !== nd - 1 || n % 8 !== 0 || n < 16 ||
+      globalThis.__novamacSumOrder === false)
       return sum0([x], p);
     const core = jax.core, np = jax.numpy;
     let acc = core.reduce(core.reshape(x, [...x.shape.slice(0, -1), n / 8, 8]), 'Add', [nd - 1]);

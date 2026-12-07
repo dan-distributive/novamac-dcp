@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<!--
+  @file   index.html - novamac launcher: pick synthetic supernovae from a catalogue, configure the sampler,
+          run one slice per supernova (and seed) on DCP, and read light curves back against the truth.
+  @author Dan Desjardins, with Claude Code
+  @date   December 2026
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>novamac on DCP: supernova sampler</title>
+<meta name="description" content="Launch novamac, a supernova light-curve and host-galaxy sampler, on DCP GPUs from your browser." />
+<meta property="og:image" content="https://people.distributive.network/dandesjardins/jax-to-javascript/og.png" />
+<style>
+  :root {
+    --bg: #07080f; --panel: #0f1220; --panel2: #151a2c; --line: #232a42; --text: #dfe3ee; --muted: #8b93aa;
+    --gold: #e9b04a; --gold-d: #b98a2e; --ice: #9fd0ff; --rose: #ff7a9c; --ok: #4fe0ac; --err: #ff6b6b;
+    --mono: "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 -apple-system, system-ui, sans-serif; }
+  a { color: var(--ice); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  header.hero {
+    position: relative; overflow: hidden; padding: 44px 0 34px; border-bottom: 1px solid var(--line);
+    background: radial-gradient(900px 300px at 80% 20%, rgba(140, 60, 160, 0.35), transparent 70%),
+                radial-gradient(500px 220px at 92% 30%, rgba(233, 176, 74, 0.25), transparent 70%), var(--bg);
+  }
+  header.hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.8; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; position: relative; }
+  .eyebrow { font: 600 12px/1 var(--mono); letter-spacing: 0.14em; color: var(--gold); text-transform: uppercase; }
+  h1 { font-size: 38px; line-height: 1.1; margin: 12px 0 10px; letter-spacing: -0.02em; }
+  .lede { color: #c3c9da; max-width: 720px; margin: 0; }
+  .hero-links { margin-top: 16px; display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; }
+  .mode-pill { display: inline-block; margin-left: 10px; font: 600 11px/1 var(--mono); padding: 5px 8px; border-radius: 4px;
+               background: rgba(233, 176, 74, 0.15); color: var(--gold); vertical-align: middle; }
+  main { padding: 28px 0 60px; }
+  section.step { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; margin-bottom: 22px; }
+  .step-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
+  .step-num { font: 700 13px/1 var(--mono); color: var(--bg); background: var(--gold); border-radius: 999px; width: 26px; height: 26px;
+              display: grid; place-items: center; flex: none; }
+  h2 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+  .step-sub { color: var(--muted); font-size: 14px; }
+  .note { color: var(--muted); font-size: 13px; }
+  .note b { color: var(--text); }
+  .controls { display: flex; flex-wrap: wrap; gap: 16px 22px; align-items: center; margin-bottom: 16px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { background: transparent; color: var(--muted); border: 0; padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--panel2); color: var(--text); box-shadow: inset 0 -2px 0 var(--gold); }
+  label.inline { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  input[type="number"], input[type="text"], input[type="password"], input[type="search"], select {
+    background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 7px; padding: 7px 9px; font: inherit; font-size: 14px;
+  }
+  input[type="number"] { width: 90px; }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--gold-d); outline-offset: 1px; }
+  button.btn { background: var(--gold); color: #1a1206; border: 0; border-radius: 8px; padding: 9px 16px; font: 600 14px/1 inherit; cursor: pointer; }
+  button.btn.secondary { background: var(--panel2); color: var(--text); border: 1px solid var(--line); }
+  button.btn.danger { background: transparent; color: var(--err); border: 1px solid #5a2a33; }
+  button.btn:disabled { opacity: 0.4; cursor: default; }
+  button.link { background: none; border: 0; color: var(--ice); font: inherit; font-size: 13px; cursor: pointer; padding: 0; }
+
+  /* catalogue */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; }
+  .sn { border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); padding: 10px 12px; cursor: pointer; position: relative;
+        transition: border-color 0.15s ease; }
+  .sn:hover { border-color: #3a4566; }
+  .sn.selected { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
+  .sn .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .sn .name { font: 600 14px var(--mono); }
+  .sn .tick { width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid #46506e; display: grid; place-items: center; font-size: 12px; color: transparent; flex: none; }
+  .sn.selected .tick { background: var(--gold); border-color: var(--gold); color: #1a1206; }
+  .film { display: block; width: 100%; image-rendering: pixelated; margin: 8px 0 4px; border-radius: 4px; }
+  .film-labels { display: grid; grid-template-columns: repeat(9, 1fr); font: 10px/1 var(--mono); color: var(--muted); text-align: center; }
+  .film-labels span.sn-ep { color: var(--rose); }
+  .film-labels span.diff { color: var(--gold); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { font: 11px/1 var(--mono); padding: 4px 6px; border-radius: 4px; background: #1c2238; color: #b8c0d6; }
+  .chip.phase-rising { color: var(--ok); } .chip.phase-peak { color: var(--gold); } .chip.phase-declining { color: var(--rose); }
+  .sel-bar { display: flex; gap: 14px; align-items: center; margin-top: 14px; font-size: 14px; }
+
+  /* config */
+  .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .box { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; background: var(--panel2); }
+  .box h3 { margin: 0 0 10px; font-size: 14px; color: var(--gold); font-weight: 600; letter-spacing: 0.02em; }
+  .field { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; margin: 8px 0; font-size: 14px; }
+  .field small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; margin-top: -4px; }
+  .sched { font: 12px/1.7 var(--mono); color: #b8c0d6; }
+  .sched b { color: var(--text); font-weight: 600; }
+  details summary { cursor: pointer; color: var(--ice); font-size: 13px; margin-top: 10px; }
+
+  /* run */
+  .run-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 18px; }
+  .cg-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-bottom: 8px; }
+  .estimate { font-size: 14px; margin: 12px 0; color: #c3c9da; }
+  .estimate b { color: var(--gold); }
+  .bar { height: 8px; border-radius: 999px; background: #1c2238; overflow: hidden; margin: 10px 0; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--gold-d), var(--gold)); transition: width 0.4s ease; }
+  .slices { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+  .slices span { width: 14px; height: 14px; border-radius: 3px; background: #1c2238; }
+  .slices span.run { background: #3a4a7a; animation: pulse 1.2s ease-in-out infinite; }
+  .slices span.done { background: var(--ok); }
+  .slices span.err { background: var(--err); }
+  @keyframes pulse { 50% { opacity: 0.45; } }
+  .log { font: 12px/1.5 var(--mono); background: #090b14; border: 1px solid var(--line); border-radius: 8px; padding: 10px; height: 170px; overflow: auto; color: #aab3cc; white-space: pre-wrap; }
+  .log .err { color: var(--err); } .log .ok { color: var(--ok); }
+
+  /* results */
+  .res-top { display: grid; grid-template-columns: 1.3fr 1fr; gap: 18px; margin-bottom: 18px; }
+  .plot { border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); padding: 12px 14px; }
+  .plot h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  svg.chart { width: 100%; display: block; }
+  svg.chart text { fill: var(--muted); font: 10px var(--mono); }
+  table.res { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.res th, table.res td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  table.res th:first-child, table.res td:first-child { text-align: left; }
+  table.res th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  table.res tr { cursor: pointer; }
+  table.res tr.active td { background: #1a2036; }
+  .detail { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 16px; }
+  .imgpair { display: flex; gap: 8px; }
+  .imgpair figure { margin: 0; flex: 1; text-align: center; }
+  .imgpair canvas { width: 100%; max-width: 260px; margin: 0 auto; image-rendering: pixelated; border-radius: 4px; display: block; }
+  .imgpair figcaption { font: 11px var(--mono); color: var(--muted); margin-top: 4px; text-align: center; }
+  .empty { color: var(--muted); font-size: 14px; padding: 18px 0; }
+  footer { color: var(--muted); font-size: 12px; padding: 20px 0 40px; border-top: 1px solid var(--line); }
+  @media (max-width: 900px) { .cols, .run-grid, .res-top, .detail { grid-template-columns: 1fr; } h1 { font-size: 30px; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <div class="wrap">
+    <div class="eyebrow">CanDIAPL · novamac on DCP</div>
+    <h1>Supernova sampler <span class="mode-pill" id="modePill" hidden>DRY RUN</span></h1>
+    <p class="lede">Infer each supernova's light curve and its host galaxy together with novamac (a diffusion-model prior
+      and Hamiltonian Monte Carlo), one supernova per DCP slice, on GPUs in the compute groups you choose. The code is
+      the original JAX, translated kernel by kernel to jax-js and checked against it.</p>
+    <div class="hero-links">
+      <a href="../jax-to-javascript/">How it was ported</a>
+      <a href="https://github.com/dan-distributive/novamac-dcp" target="_blank" rel="noopener">Source</a>
+      <a href="https://github.com/ConnorStoneAstro/novamac" target="_blank" rel="noopener">novamac (upstream)</a>
+      <a href="../candiapl/">CanDIAPL inventory</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="step" id="stepCatalogue">
+    <div class="step-head"><span class="step-num">1</span><h2>Choose supernovae</h2>
+      <span class="step-sub" id="catalogueSummary">Loading the catalogue…</span></div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Cutout size" id="sizeSeg"></div>
+      <label class="inline">Phase
+        <select id="phaseFilter"><option value="">any</option><option>rising</option><option>peak</option><option>declining</option></select></label>
+      <label class="inline">Peak mag ≤ <input type="number" id="magMax" step="0.1" value="24.5" /></label>
+      <label class="inline">Peak S/N ≥ <input type="number" id="snrMin" step="1" value="0" /></label>
+      <label class="inline">Sort
+        <select id="sortBy"><option value="index">catalogue</option><option value="mag">brightest</option><option value="snr">highest S/N</option><option value="sep">closest to host</option></select></label>
+    </div>
+    <div class="grid" id="grid"></div>
+    <div class="sel-bar">
+      <span id="selCount">0 selected</span>
+      <button class="link" type="button" id="selAll">Select all shown</button>
+      <button class="link" type="button" id="selNone">Clear</button>
+    </div>
+    <p class="note" id="catalogueNote"></p>
+  </section>
+
+  <section class="step" id="stepConfig">
+    <div class="step-head"><span class="step-num">2</span><h2>Configure the sampler</h2>
+      <span class="step-sub">Defaults are novamac's own; the schedule is compiled into the kernels.</span></div>
+    <div class="cols">
+      <div class="box">
+        <h3>Sampling</h3>
+        <div class="field"><span>Seeds per supernova</span><input type="number" id="replicates" min="1" max="16" value="1" />
+          <small>Independent runs with different sampler seeds: more posterior draws, and a check that chains agree.</small></div>
+        <div class="field"><span>First seed</span><input type="number" id="seed" min="0" value="42" />
+          <small>Run k uses seed + k, as jax.random.key(seed + k). novamac's default is 42.</small></div>
+        <div class="field"><span>Numerics</span><select id="numerics"><option value="accurate">match XLA (parity)</option><option value="fast">fast</option></select>
+          <small>Parity mode uses XLA's own exp, log and summation order; fast mode uses the GPU's.</small></div>
+      </div>
+      <div class="box">
+        <h3>Step-size adaptation</h3>
+        <div id="overrideFields"></div>
+        <details><summary>What these do</summary>
+          <p class="note">The sampler doubles or halves each chain's leapfrog step at the start, then nudges it every chunk
+          toward the target acceptance (faster during warmup), and scales it at the hold. These are read on the host
+          between kernel calls, so changing them needs no recompile.</p></details>
+      </div>
+      <div class="box">
+        <h3>Compiled schedule</h3>
+        <div class="sched" id="schedule">Loading…</div>
+        <p class="note" style="margin-top:10px">To change chains, steps or leapfrog length, record a new pack
+          (<code>tools/build_catalogue.sh</code>).</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="step" id="stepRun">
+    <div class="step-head"><span class="step-num">3</span><h2>Run on DCP</h2>
+      <span class="step-sub">One slice per supernova and seed. Results come back to this tab.</span></div>
+    <div class="run-grid">
+      <div>
+        <div class="field" style="grid-template-columns: 160px 1fr"><span>DCP API key</span>
+          <input type="password" id="apiKey" placeholder="owns the job (leave blank for the wallet picker)" autocomplete="off" /></div>
+        <div style="margin:12px 0 6px; font-size:14px">Compute groups</div>
+        <div id="cgRows"></div>
+        <button class="link" type="button" id="addCg">+ another group</button>
+        <p class="note">Leave blank for the global group. Workers fetch the kernels and each supernova from
+          <code>people.distributive.network</code>, so it must be in their <code>allowOrigins</code>. WebGPU workers only.</p>
+        <div class="field" style="grid-template-columns: 160px auto 1fr"><span>Slice payment offer</span>
+          <input type="number" id="offer" min="0" step="0.01" value="1" /><span class="note">credits per slice</span></div>
+      </div>
+      <div>
+        <p class="estimate" id="estimate">Select supernovae to see the estimate.</p>
+        <div style="display:flex; gap:10px; flex-wrap:wrap">
+          <button class="btn" type="button" id="deployBtn" disabled>Deploy</button>
+          <button class="btn danger" type="button" id="cancelBtn" disabled>Cancel job</button>
+        </div>
+        <div class="bar"><i id="barFill"></i></div>
+        <div class="slices" id="sliceMap"></div>
+        <div class="log" id="log" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="step" id="stepResults">
+    <div class="step-head"><span class="step-num">4</span><h2>Results</h2>
+      <span class="step-sub">Posterior draws after the hold, every chain and seed, against the injected truth.</span>
+      <span style="flex:1"></span>
+      <button class="btn secondary" type="button" id="dlJson" disabled>Download JSON</button>
+      <button class="btn secondary" type="button" id="dlCsv" disabled>Download CSV</button></div>
+    <div id="resultsEmpty" class="empty">No results yet. Deploy a job, or open this page with <code>?simulate</code> for a dry run.</div>
+    <div id="resultsBody" hidden>
+      <div class="res-top">
+        <div class="plot"><h3>Recovered vs injected flux, every supernova epoch (68% interval)</h3><svg class="chart" id="recoveryChart" viewBox="0 0 520 300"></svg></div>
+        <div class="plot"><h3>Pulls: (median − truth) / σ</h3><svg class="chart" id="pullChart" viewBox="0 0 380 300"></svg>
+          <p class="note" id="pullNote"></p></div>
+      </div>
+      <table class="res" id="resTable"></table>
+      <div class="detail" id="detail" hidden>
+        <div class="plot"><h3 id="lcTitle">Light curve</h3><svg class="chart" id="lcChart" viewBox="0 0 360 240"></svg></div>
+        <div class="plot"><h3>Log density per chunk (each chain)</h3><svg class="chart" id="traceChart" viewBox="0 0 360 240"></svg></div>
+        <div class="plot"><h3>Supernova position (arcsec from centre)</h3><svg class="chart" id="posChart" viewBox="0 0 360 240"></svg></div>
+        <div class="plot" style="grid-column: span 2"><h3>Host: data vs denoised scene (last draw)</h3>
+          <div class="imgpair"><figure><canvas id="imgData"></canvas><figcaption>data, template epoch 1</figcaption></figure>
+            <figure><canvas id="imgScene"></canvas><figcaption>scene_hat, chain 1</figcaption></figure></div>
+          <p class="note">The host prior is novamac's untrained random network until the trained checkpoint is available,
+            so the reconstructed host is not physical yet. Fluxes and positions are constrained by the data.</p></div>
+        <div class="plot"><h3>Run</h3><div class="sched" id="runInfo"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <footer>Synthetic cutouts rendered with novamac's own forward model; nothing here is a real survey object.
+    Jobs are owned and paid by your own DCP identity. novamac by Connor Stone (MIT); jax-js by its authors (MIT).</footer>
+</main>
+
+<!-- dcp-client's loader uses document.write, so it must be a parser-time script tag. Skipped in dry-run mode. -->
+<script>
+  if (!/[?&]simulate\b/.test(location.search))
+    document.write('<script src="https://scheduler.distributed.computer/dcp-client/dcp-client.js"><\/script>');
+</script>
+<!-- novamacWork is defined here as a global; compute.for() ships its source to workers, it never runs in this page -->
+<script src="work.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

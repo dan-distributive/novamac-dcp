@@ -80,6 +80,22 @@ function compare(got, want)
       seq++;
       return outs.map((o) => ({ data: o.data.slice(), shape: o.shape }));
     },
+    /** count recorded calls the port deliberately does not make (diagnostics): same kernel each time */
+    async skip(logical, count)
+    {
+      const lk = JSON.stringify(logical);
+      for (let i = 0; i < count; i++)
+      {
+        const c = rec.calls[seq];
+        if (!c)
+          throw new Error(`skip ${lk}: the Python run made no more calls`);
+        binding[lk] = binding[lk] || { kernel: c.kernel, key: c.key, outKeys: [], skipped: true };
+        if (binding[lk].key !== c.key)
+          throw new Error(`skip ${lk} at call ${seq}: Python called ${c.kernel}, expected ${binding[lk].kernel}`);
+        console.log(`  call ${String(seq).padStart(3)} ${lk.padEnd(42)} ${c.kernel.padEnd(36)} skipped (diagnostic)`);
+        seq++;
+      }
+    },
     outKeys: (logical) => binding[JSON.stringify(logical)].outKeys,
   };
   await runChunkLoop(S, cfg, K, (m) => console.log('[loop] ' + m));
@@ -89,6 +105,6 @@ function compare(got, want)
   process.exit(failures || missing ? 1 : 0);
 })().catch((e) =>
 {
-  console.error('replay FAILED:', e.message);
+  console.error('replay FAILED:', e.stack);
   process.exit(2);
 });

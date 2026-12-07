@@ -9,9 +9,9 @@
  *          Host arrays are { data: TypedArray, shape: number[] }. Host math is float64 like numpy's;
  *          kernel inputs are cast to float32, as jit does with x64 off.
  *
- *          Paths the 16 px test run does not take (and so replay has not checked): the likelihood
- *          switching on mid-run (needs target.denoise + log_lik), predictor-only ramp chunks, lagging
- *          chain restarts, plateaus. They are ported, and marked UNVERIFIED where they are.
+ *          Replay-checked against Python (tools/workload_novamac.py profiles): fast, prod (plateaus,
+ *          predictor-only ramps), switch (likelihood on mid-run), restart (lagging chains copied), table
+ *          (measured Tweedie variance). One upstream diagnostic is skipped on purpose (K.skip).
  * @author  Dan Desjardins, with Claude
  * @date    2026-12-07
  */
@@ -54,7 +54,7 @@ const nanmeanRows = (a, C) =>
     return k ? Math.fround(s / k) : NaN;
   });
 };
-const fmt = (xs) => `[${Array.from(xs).map((v) => (Number.isFinite(v) ? Number(v).toPrecision(3) : String(v))).join(' ')}]`;
+const fmt = (xs) => (xs == null ? "None" : `[${Array.from(xs).map((v) => (Number.isFinite(v) ? Number(v).toPrecision(3) : String(v))).join(' ')}]`);
 
 /** hmc.adapt_step_size */
 function adaptStepSize(step, acc, target, tol, down, up)
@@ -103,9 +103,28 @@ async function runChunkLoop(S, cfg, K, log = console.log)
   const sigmaFn = (t) => smin * (smax / smin) ** t;
   const logVarFn = S.log_var_fn === null ? null : (t) =>
   {
-    // hmc.make_log_variance_fn(sde, data_std if tweedie, variance_table): table form not ported
+    // hmc.make_log_variance_fn(sde, data_std if tweedie, variance_table)
     if (S.variance_table !== null)
-      throw new Error('tabulated Tweedie variance: not ported');
+    {
+      // exp(interp(log sigma, log sigmas, log v)) in float32, held constant beyond the ends (jnp.interp)
+      const f = Math.fround;
+      const xs = Array.from(S.variance_table[0].data, (v) => f(Math.log(v)));
+      const ys = Array.from(S.variance_table[1].data, (v) => f(Math.log(v)));
+      const x = f(Math.log(f(sigmaFn(t))));
+      let y;
+      if (x <= xs[0])
+        y = ys[0];
+      else if (x >= xs[xs.length - 1])
+        y = ys[ys.length - 1];
+      else
+      {
+        let i = 1;
+        while (xs[i] < x)
+          i++;
+        y = f(ys[i - 1] + f(f(f(x - xs[i - 1]) / f(xs[i] - xs[i - 1])) * f(ys[i] - ys[i - 1])));
+      }
+      return f(Math.exp(y));
+    }
     const s2 = sigmaFn(t) ** 2;
     if (!S.tweedie)
       return s2;
@@ -173,12 +192,13 @@ async function runChunkLoop(S, cfg, K, log = console.log)
     const onNow = likelihoodOn(s0, ts[s0]);
     if (onNow && !likOn)
     {
-      // UNVERIFIED: the 16 px test run has the likelihood on from the start
       trace.likelihood_on_step = s0;
       stepSize = stepSize.map((s) => s * cfg.likelihood_step_factor);
       rewarmUntil = ci + cfg.rewarm_chunks;
       log(`likelihood on at step ${s0} (t=${ts[s0].toFixed(3)}); step size x${cfg.likelihood_step_factor}`);
-      // (sample() also logs the switch's log likelihood via target.denoise + log_lik: diagnostics only)
+      // sample() also logs each chain's log likelihood here (target.denoise, eager, then one log_lik
+      // kernel call per chain): a diagnostic that changes nothing, so the port declares and skips it
+      await K.skip(['log_lik', 'switch'], C);
     }
     likOn = onNow;
     if (s0 === cfg.warmup_steps + cfg.anneal_total && cfg.hold_steps > 0)
@@ -387,7 +407,7 @@ async function runChunkLoop(S, cfg, K, log = console.log)
       log(`step sizes frozen at step ${s1}: ${fmt(stepSize)}`);
     }
 
-    // Lagging chains proposed the top chain's state (UNVERIFIED: off in the 16 px test run)
+    // Lagging chains proposed the top chain's state
     if (cfg.restart_lagging_chains && C > 1 && adapting && likOn && !predOnly && tChunk <= cfg.restart_from_t)
     {
       let lagging;

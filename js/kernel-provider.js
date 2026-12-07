@@ -57,6 +57,7 @@ function makeProvider(jax, source, opts = {})
       t.ms += ms;
       return outs;
     },
+    skip: async () => {},   // diagnostics the Python run made and the port leaves out (chunk-loop.js)
     outKeys: (logical) => source.binding[JSON.stringify(logical)].outKeys,
   };
 }

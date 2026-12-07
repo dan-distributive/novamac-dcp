@@ -63,8 +63,29 @@ def _fixtures():
     _state["inputs"], _ = make_synthetic_inputs(size=SIZE)
 
 
+# NOVAMAC_PROFILE picks which sampler branches the run exercises (all at the 16 px test scale):
+#   fast     the test suite's FAST_SETTINGS (no plateaus, corrector ramps, analytic Tweedie variance)
+#   prod     novamac's own production defaults on a short schedule: plateaus, predictor-only ramps,
+#            predictor noise 1, tabulated Tweedie variance
+#   restart  fast + lagging-chain restarts forced on
+#   switch   fast + the likelihood switched on at the anneal
+#   table    fast + a measured (tabulated) Tweedie residual variance
+PROFILES = {
+    "fast": {**FAST_SETTINGS, "hold_steps": 32, "hold_adapt_chunks": 2},
+    "prod": dict(num_chains=2, num_integration_steps=2, nuisance_integration_steps=2, chunk_steps=8,
+                 warmup_steps=16, anneal_steps=40, plateau_steps=(8, 8, 8, 8), hold_steps=32,
+                 hold_adapt_chunks=2, hold_settle_chunks=2, save_every=16, renoise_every=16,
+                 prior_offset_sigmas=8, pflow_reference_steps=8, sigma_start=1.0, verbose=False),
+    "restart": {**FAST_SETTINGS, "hold_steps": 32, "hold_adapt_chunks": 2, "restart_lagging_chains": True,
+                "restart_loglik_gap": 1.0, "restart_chunks": 1, "restart_from_t": 1.0},
+    "table": {**FAST_SETTINGS, "hold_steps": 32, "hold_adapt_chunks": 2, "tweedie_variance": "data",
+              "tweedie_variance_sigmas": 4, "tweedie_variance_samples": 2, "tweedie_variance_steps": 8},
+    "switch": {**FAST_SETTINGS, "hold_steps": 32, "hold_adapt_chunks": 2, "likelihood_t": "anneal"},
+}
+
+
 def _construct():
-    settings = {**FAST_SETTINGS, "hold_steps": 32, "hold_adapt_chunks": 2}
+    settings = PROFILES[os.environ.get("NOVAMAC_PROFILE", "fast")]
     _state["nm"] = Novamac(prior=_state["prior"], out_dir=os.path.join(_state["tmp"], "out"), name="trace",
                            **settings, **_state["inputs"])
 

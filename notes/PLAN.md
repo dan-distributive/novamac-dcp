@@ -7,7 +7,7 @@
   (loop 79.8 s, of which ~39 s first-call compiles), peak RSS 4.0 GB; Python JAX CPU on the same host 54.8
   min. 128 px replay check: 64 calls matched in order, 0 input mismatches (notes/replay-128p-check.txt).
 - jit-compile fast path (patches jit-reindex-identity, jit-broadcast-same-shape): loop 120.0 -> 79.8 s,
-  RSS 4.5 -> 4.0 GB, identical results (notes/live-128p-t4-webgpu-v1.log vs -fastjit.txt).
+  RSS 4.5 -> 4.0 GB, identical results (notes/live-128p-t4-webgpu-v1.txt vs -fastjit.txt).
 
 ## Status (2026-12-07, 05:00)
 

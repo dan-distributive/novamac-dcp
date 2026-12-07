@@ -100,6 +100,22 @@ Times are EST.
 - What this shows for the blog: the costly part of an onboarding is not writing the port, it is
   knowing the port is right. Replay turns "looks right" into a pass/fail per call.
 
+## 6. Getting it into a DCP slice (2026-12-07, 03:12 to 03:25)
+
+- Packaging found two kinds of waste the per-kernel dumps hid. Constants repeat 17x (the U-Net's
+  weights in every kernel and every nested scan body): `tools/pack.py` dedupes them into one blob and
+  `ir-run.js` uploads each offset once. Five of the kernels are byte-identical (one jitted hvp
+  function called per parameter block): the pack keeps one. Result at 16 px: 0.2 MB weights and an
+  11.5 MB IR file that gzips to 0.79 MB.
+- `dcp-work.js` is the slice: fetch the pack and one object's state by URL, run the chunk loop,
+  return the saved posterior states and the trace. It follows the pattern of our earlier
+  sovereign-AI jobs (local `job.requires` modules, our own jax-js bundle, `webgpu` requirement).
+- Before spending anything on a real job, `dcp-sim.js` runs the work function the way a worker does:
+  rebuilt from its source text, with only sandbox globals and the data over HTTP. It caught the
+  Node-only bits (`fs`, `process.env`) that would have failed on a worker. On WebGPU it reproduces
+  Python's final log density. It also showed that jit tracing blocks the event loop for up to 27 s,
+  so progress reports during the first chunk are close to the scheduler's limit.
+
 ## Gotchas found (running list)
 
 1. `jax.core.ClosedJaxpr` / `jax.core.Jaxpr` are gone from the public `jax.core` in jax 0.12: walk
@@ -130,3 +146,7 @@ Times are EST.
     threefry(key, (0, i)), and 32-bit bits are the XOR of the two output words.
 17. jax-js WGSL codegen prints float constants with `toString()`, so 2^63 becomes an integer literal
     and the shader fails to compile; the failure shows up only as NaN outputs.
+18. Per-kernel dumps repeat shared weights in every kernel and nested body (17x here); dedupe by
+    content before shipping, and load each constant once on the device.
+19. Synchronous jit tracing in jax-js blocks the event loop, so a `setInterval` progress keep-alive
+    cannot fire during compile.

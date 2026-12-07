@@ -78,5 +78,5 @@ built, a constant FLT_MAX in the same position comes back as 0, eager or jitted,
 - Cause: upstream jax-js PR #263 (Dan's) uses `Number.isSafeInteger`; the DCP `fast-hash` patch in
   ~/DCP/dcp-packages/jax-js-dcp/patches.js:507 kept `Number.isInteger`. Published DCP jax-js packages
   0.1.30 to 0.1.34 all carry it.
-- Fix: `Number.isSafeInteger(x)` (one word). Tested on a scratch copy of the novamac bundle
-  (repro correct); the shared patch, bundle and published package are not changed (needs Dan's OK).
+- Fix: `Number.isSafeInteger(x)` (one word), in patches.js; DCP package jax-js@0.1.35 published
+  2026-12-07 with it, and js/jax-js-dcp.js rebuilt. Repro correct on wasm and WebGPU.

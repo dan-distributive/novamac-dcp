@@ -6480,7 +6480,7 @@ var init_backend_B9qYLb4C = __esm({
         if (typeof x === "string") {
           this.#w(0x51ed27 ^ x.length);
           for (let i = 0; i < x.length; i++) this.#w(x.charCodeAt(i));
-        } else if (typeof x === "number") if (Number.isInteger(x) && !Object.is(x, -0)) { this.#w(0x2f9be6cc); this.#int(x); }
+        } else if (typeof x === "number") if (Number.isSafeInteger(x) && !Object.is(x, -0)) { this.#w(0x2f9be6cc); this.#int(x); }
         else {
           _stagingbuf.setFloat64(0, x, true);
           this.#w(0x3c6ef372);

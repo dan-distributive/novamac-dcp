@@ -89,5 +89,6 @@ So the bar is layered:
   process per kernel): output identical for 12 of 13 kernels; make_chunk_runner_single_chain_2 not
   measured (runs out of memory at a 2.5 GB heap on the laptop, either bundle). So the bug did not touch
   these recordings, but it can, depending on which kernel compiles first: fix it before trusting runs.
+  Fixed: jax-js@0.1.35 and js/jax-js-dcp.js (2026-12-07).
 - Open: XLA flushes subnormal results to zero (its exp has huge "errors" vs truth exactly there); the
   port does not. Matters only if subnormals reach a decision.

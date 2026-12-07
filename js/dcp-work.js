@@ -20,10 +20,14 @@ async function novamacWork(datum, arg)
   const keepAlive = setInterval(() => progress(done), 15000);
   try
   {
-    const { jax } = require('./jax-js-dcp');
-    const { openPack } = require('./pack-load');
-    const { makeProvider } = require('./kernel-provider');
-    const { runSample } = require('./setup-tail');
+    // From a browser the modules come as one published package (arg.package, see make-package.js);
+    // from Node, job.requires bundles them as separate local modules.
+    const lib = arg.package ? require(arg.package) : null;
+    const load = (name) => (lib ? lib.load(name) : require(name));
+    const { jax } = load('./jax-js-dcp');
+    const { openPack } = load('./pack-load');
+    const { makeProvider } = load('./kernel-provider');
+    const { runSample } = load('./setup-tail');
 
     // XLA-matching math (the parity mode) unless the job turns it off
     globalThis.__novamacAccurateMath = arg.accurate !== false;
@@ -44,6 +48,14 @@ async function novamacWork(datum, arg)
     ]);
     const tLoad = Date.now();
     const pack = openPack({ kernelsJson, weights, stateJson, stateBin, objectBin });
+    // Sampler overrides: host-side settings the JS loop reads (step-size adaptation, save cadence), and the
+    // sampler's random stream, replaced by jax.random.key(seed) at the step-size search. The schedule,
+    // chain count and leapfrog steps are compiled into the kernels and cannot change here.
+    if (arg.settings)
+      Object.assign(pack.settings, arg.settings);
+    const seed = Number.isInteger(datum.seed) ? datum.seed : arg.seed;
+    if (Number.isInteger(seed))
+      pack.state.rng = { data: Uint32Array.of(0, seed >>> 0), shape: [2] };
     const K = makeProvider(jax, pack, { segment: Boolean(arg.segment) });
     const nChunks = pack.state.chunk_bounds.length;
     let chunk = 0;
@@ -68,6 +80,7 @@ async function novamacWork(datum, arg)
     };
     return {
       id: datum.id,
+      seed: Number.isInteger(seed) ? seed : null,
       device,
       seconds: { load: (tLoad - t0) / 1000, sample: (Date.now() - tLoad) / 1000 },
       timing: K.timing,

@@ -60,11 +60,18 @@ def _state_arrays(src):
 
 
 def _apply(recipe, arrays):
+    if "moffat_fwhm" in recipe:
+        # novamac samples the PSF as psf.moffat_to_shape's fwhm, computed in float64 from the Moffat parameters
+        n, Rd, q = (arrays[recipe["moffat_fwhm"] + k].astype(np.float64) for k in ("psf_n", "psf_Rd", "psf_q"))
+        fwhm = 2.0 * Rd * np.sqrt(q) * np.sqrt(2.0 ** (1.0 / n) - 1.0)
+        return np.ascontiguousarray(fwhm.astype(recipe["dtype"])).reshape(recipe["shape"])
     a = arrays[recipe["from"]]
     if "index" in recipe:
         a = a[recipe["index"]]
     if recipe.get("transpose"):
         a = a.T
+    if recipe.get("log64"):  # a log the setup took in float64, before the cast
+        a = np.log(a.astype(np.float64))
     a = a.astype(recipe["dtype"])
     if recipe.get("log"):
         a = np.log(a)
@@ -80,6 +87,7 @@ def _candidates(shape, dtype, arrays):
         if a.size == n:
             yield base
             yield {**base, "log": True}
+            yield {**base, "log64": True}
             if a.ndim == 2:
                 yield {**base, "transpose": True}
         if a.ndim >= 2 and a[0].size == n:
@@ -87,6 +95,9 @@ def _candidates(shape, dtype, arrays):
                 yield {**base, "index": i}
                 if a.ndim == 3:
                     yield {**base, "index": i, "transpose": True}
+    for name in sorted(arrays):
+        if name.endswith("psf_Rd") and arrays[name].size == n:
+            yield {"moffat_fwhm": name[:-len("psf_Rd")], "shape": shape, "dtype": dtype}
 
 
 def _find_recipe(shape, dtype, datas, states):
@@ -209,7 +220,8 @@ def main(out, srcs):
         _write_object(os.path.join(out, "objects", str(i)), src, objects[i])
     known = sum(r is not None for r in recipes)
     print(f"data constants traced to the state: {known}/{len(recipes)}"
-          + "".join(f"\n  @{r['offset']:>6} {r['shape']} <- {'log ' if r.get('log') else ''}{r['from']}"
+          + "".join(f"\n  @{r['offset']:>6} {r['shape']} <- {'log ' if r.get('log') or r.get('log64') else ''}"
+                    f"{('moffat fwhm of ' + r['moffat_fwhm'] + '*') if 'moffat_fwhm' in r else r['from']}"
                     f"{'[%d]' % r['index'] if 'index' in r else ''}{'.T' if r.get('transpose') else ''}" for r in recipes if r))
     print(f"{len(kernels)} kernels, {n_consts} consts -> {len(shared)} shared ({len(weights) / 1e6:.2f} MB) + "
           f"{len(slots)} per object ({len(objects[0]) / 1e3:.0f} KB each, from {n_obj} uses); "

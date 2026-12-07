@@ -2,7 +2,7 @@
 /**
  * @file    make-package.js
  *          Builds the DCP package `novamac-dcp`: the sampler's modules (pack-load, kernel-provider, ir-run,
- *          accurate-math, setup-tail, chunk-loop, host-prng) in one module.declare() file with a small
+ *          accurate-math, ducc-fft, setup-tail, chunk-loop, host-prng) in one module.declare() file with a small
  *          loader, so a job deployed from a browser (which cannot bundle local files) can run dcp-work.js:
  *          job.requires(['jax-js/jax-js.js', 'novamac-dcp/novamac.js']) and arg.package = 'novamac.js'.
  *          './jax-js-dcp' resolves to the published jax-js package, which is the same patched bundle.
@@ -19,7 +19,7 @@ const version = process.argv[2];
 if (!/^\d+\.\d+\.\d+$/.test(version || ''))
   throw new Error('usage: node make-package.js <x.y.z> [out dir]');
 const out = path.resolve(process.argv[3] || path.join(__dirname, '..', 'package', 'publish-' + version));
-const MODULES = ['pack-load', 'kernel-provider', 'ir-run', 'accurate-math', 'setup-tail', 'chunk-loop', 'host-prng'];
+const MODULES = ['pack-load', 'kernel-provider', 'ir-run', 'accurate-math', 'ducc-fft', 'setup-tail', 'chunk-loop', 'host-prng'];
 
 const defs = MODULES.map((m) =>
 {

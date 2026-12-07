@@ -107,11 +107,12 @@ async function main()
   {
     // DRIFT_KERNELS=a,b keeps the run to those kernels (memory: every compiled kernel stays resident)
     const only = process.env.DRIFT_KERNELS ? process.env.DRIFT_KERNELS.split(',') : null;
-    const names = [...new Set(Object.values(binding).map((b) => b.kernel))].filter((n) => !only || only.includes(n));
+    const names = only || [...new Set(Object.values(binding).map((b) => b.kernel))];
     const source = { binding: Object.fromEntries(names.map((n) => [JSON.stringify(n), { kernel: n, outKeys: [] }])), kernel: kernelOf };
     const K = makeProvider(jax, source, { segment });
     const perKernel = {};
-    for (const c of rec.calls.slice(rec.loop_start.seq))
+    // DRIFT_ALL=1: from the first recorded call, not the loop start (setup kernels such as the log parts)
+    for (const c of rec.calls.slice(process.env.DRIFT_ALL === '1' ? 0 : rec.loop_start.seq))
     {
       if (!names.includes(c.kernel))
         continue;

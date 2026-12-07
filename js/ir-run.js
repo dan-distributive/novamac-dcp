@@ -519,6 +519,22 @@ function makeInterpreter(jax, blob)
     return core.reshape(np.array(finite(a.lit), { dtype: a.dtype }), a.shape);
   }
 
+  // accurate-math may rewrite a body the way XLA's compiler would (FMA contraction, division by constants);
+  // the rewritten body is cached per body object, so segments and nested calls see the same equations
+  const prepCache = new WeakMap();
+  function prep(body)
+  {
+    if (!RULES.__prepBody)
+      return body;
+    if (!prepCache.has(body))
+    {
+      const out = RULES.__prepBody(body);
+      prepCache.set(body, out);
+      prepCache.set(out, out);
+    }
+    return prepCache.get(body);
+  }
+
   const constCache = new WeakMap();
   function bodyConsts(body)
   {
@@ -685,10 +701,14 @@ function makeInterpreter(jax, blob)
     const o = f({ real: x.re, imag: x.im }, axes);
     return [new Pair(o.real, o.imag)];
   };
+  // with accurate math: rfft2 / irfft2 as XLA's DUCC computes them (ducc-fft.js; off: __novamacDucc = false)
+  if (ENV.ACCURATE_MATH === '1' || globalThis.__novamacAccurateMath === true)
+    require('./ducc-fft').install(RULES, jax);
 
   let onEqn = null;   // bisect hook: (eqn, outputs) after each top-level equation
   function run(body, inputs, consts, top = false)
   {
+    body = prep(body);
     const env = new Map();
     const left = useCounts(body);
     const read = (a) =>
@@ -749,6 +769,7 @@ function makeInterpreter(jax, blob)
   const segCache = new WeakMap();
   function segmentsOf(body)
   {
+    body = prep(body);
     if (segCache.has(body))
       return segCache.get(body);
     const segs = [];

@@ -455,10 +455,153 @@ function install(RULES, jax)
     w.dispose?.();
     return [acc];
   };
-  // opt-in: exact per op, but no gain in the log likelihood (fft/reduce order dominate) for +55% memory
+  // ---- body rewrites: what XLA's compiler does to a jaxpr before any float op runs (see notes/PARITY.md) ----
+  // 1. Division (XLA's algebraic simplifier, measured on jax 0.12.1 CPU, 100% each): A / C with C a compile-time
+  //    constant -> A * fround(1/C); (A / B) / C -> A / (B * C); A / (B / C) -> (A * C) / B; A / sqrt(B) ->
+  //    A * rsqrt(B) = A * fround(1 / sqrt(B)); A / pow(B, C) -> A * pow(B, -C). Other divisions stay correctly
+  //    rounded. Constants: literals, embedded consts (scalars or <= 1024 bytes: jax_embedded_constants_max_bytes;
+  //    larger ones are hoisted to runtime arguments) and anything computed from constants alone (folded).
+  // 2. Multiply-add contraction (LLVM, fp-contract on, in every fused loop): add(mul(x, y), z) -> fma(x, y, z),
+  //    the first operand's product when both are products; arm: sub(z, mul(x, y)) -> fma(-x, y, z), sub(mul, z)
+  //    stays; x86 (from the complex multiply, not yet measured in general): sub(mul(x, y), z) -> fma(x, y, -z).
+  //    Off with globalThis.__novamacContract = false / __novamacDivRewrite = false.
+  const prepOn = (k) => globalThis[k] !== false;
+  RULES.__prepBody = (body) =>
+  {
+    if (!prepOn('__novamacContract') && !prepOn('__novamacDivRewrite'))
+      return body;
+    let n = 0;
+    const fresh = (like) => ({ id: `${like.id}_r${n++}`, shape: like.shape, dtype: like.dtype });
+    const def = new Map();
+    const konst = new Set();
+    const isK = (a) => typeof a !== 'string' || konst.has(a);
+    for (const c of body.consts)
+      if (!c.shape || c.shape.length === 0 || c.shape.reduce((x, y) => x * y, 1) * 4 <= 1024)
+        konst.add(c.id);
+    const eqns = [];
+    const push = (e) =>
+    {
+      eqns.push(e);
+      e.out.forEach((o) => def.set(o.id, e));
+      if (e.in.every(isK) && !/^(rng|random|scan|while|cond|custom)/.test(e.prim))
+        e.out.forEach((o) => konst.add(o.id));
+    };
+    const f32 = (o) => o && o.dtype === 'float32';
+    function divide(A, D, out)
+    {
+      const dd = typeof D === 'string' ? def.get(D) : null;
+      const da = typeof A === 'string' ? def.get(A) : null;
+      if (isK(D))
+      {
+        const r = fresh(out);
+        push({ prim: 'recip32', in: [D], out: [r], params: {} });
+        return push({ prim: 'mul', in: [A, r.id], out: [out], params: {} });
+      }
+      if (da && da.prim === 'div' && f32(da.out[0]))
+      {
+        const m = fresh(out);
+        push({ prim: 'mul', in: [da.in[1], D], out: [m], params: {} });
+        return divide(da.in[0], m.id, out);
+      }
+      if (dd && dd.prim === 'div' && f32(dd.out[0]))
+      {
+        const m = fresh(out);
+        push({ prim: 'mul', in: [A, dd.in[1]], out: [m], params: {} });
+        return divide(m.id, dd.in[0], out);
+      }
+      if (dd && dd.prim === 'sqrt')
+      {
+        const r = fresh(out);
+        push({ prim: 'recip32', in: [D], out: [r], params: {} });
+        return push({ prim: 'mul', in: [A, r.id], out: [out], params: {} });
+      }
+      if (dd && dd.prim === 'pow' && f32(dd.out[0]))
+      {
+        const nc = fresh(out), pw = fresh(out);
+        nc.shape = null;
+        push({ prim: 'neg', in: [dd.in[1]], out: [{ ...nc, shape: undefined }], params: {} });
+        push({ prim: 'pow', in: [dd.in[0], nc.id], out: [pw], params: {} });
+        return push({ prim: 'mul', in: [A, pw.id], out: [out], params: {} });
+      }
+      return push({ prim: 'div', in: [A, D], out: [out], params: {} });
+    }
+    const x86 = xlaCpu() !== 'arm';
+    const mulOf = (v) =>
+    {
+      const e = typeof v === 'string' ? def.get(v) : null;
+      if (!e || !f32(e.out[0]))
+        return null;
+      if (e.prim === 'mul')
+        return { x: e.in[0], y: e.in[1], neg: false };
+      if (e.prim === 'integer_pow' && e.params.y === 2)
+        return { x: e.in[0], y: e.in[0], neg: false };
+      if (e.prim === 'neg')
+      {
+        const m = mulOf(e.in[0]);
+        return m && { ...m, neg: !m.neg };
+      }
+      return null;
+    };
+    for (const e of body.eqns)
+    {
+      const out = e.out[0];
+      if (prepOn('__novamacDivRewrite') && e.prim === 'div' && f32(out))
+      {
+        divide(e.in[0], e.in[1], out);
+        continue;
+      }
+      if (prepOn('__novamacContract') && (e.prim === 'add' || e.prim === 'sub') && f32(out))
+      {
+        const [u, v] = e.in;
+        const mu = mulOf(u), mv = mulOf(v);
+        let f = null;
+        if (e.prim === 'add')
+          f = mu ? { m: mu, z: v, nz: false } : (mv ? { m: mv, z: u, nz: false } : null);
+        else if (x86)
+          f = mu ? { m: mu, z: v, nz: true } : (mv ? { m: { ...mv, neg: !mv.neg }, z: u, nz: false } : null);
+        else
+          f = mv ? { m: { ...mv, neg: !mv.neg }, z: u, nz: false } : null;
+        if (f)
+        {
+          push({ prim: 'fma32', in: [f.m.x, f.m.y, f.z], out: e.out, params: { nx: f.m.neg, nz: f.nz } });
+          continue;
+        }
+      }
+      push(e);
+    }
+    return { ...body, eqns };
+  };
+  RULES.fma32 = ([x, y, z], p) =>
+  {
+    if (p.nx)
+      x = np.negative(x);
+    if (p.nz)
+      z = np.negative(z);
+    if (!on64(x))
+      return [np.add(np.multiply(x, y), z)];
+    return [fma(x, y, z)];
+  };
+  // fround(1 / x), correctly rounded (float64 divide, one rounding); plain 1 / x where there is no float64
+  RULES.recip32 = ([x]) => [on64(x) ? core.cast(np.divide(np.array(1, { dtype: 'float64' }), f64(x)), 'float32') :
+    np.divide(np.array(1, { dtype: 'float32' }), x)];
+
+  // XLA divides correctly rounded; jax-js computes a * (1/b). On wasm: one float64 divide, one rounding to
+  // float32, which is correctly rounded for float32 operands (53 >= 2 * 24 + 2), with XLA's FTZ/DAZ on both
+  // sides. Off with globalThis.__novamacDiv64 = false. EXACT_DIV=1 keeps the older idiv route (opt-in).
   const div0 = RULES.div;
-  if (typeof process !== 'undefined' && process.env && process.env.EXACT_DIV === '1')
-    RULES.div = ([x, y], p) => (x.dtype === 'float32' && y.dtype === 'float32' ? [m.div(x, y)] : div0([x, y], p));
+  const FLT_MIN = 1.1754943508222875e-38;
+  const ftz32 = (v) => (globalThis.__novamacFtz === false ? v :
+    np.where(np.less(np.abs(v.ref), np.array(FLT_MIN, { dtype: 'float32' })), np.multiply(v.ref, np.array(0, { dtype: 'float32' })), v));
+  RULES.div = ([x, y], p) =>
+  {
+    if (x.dtype !== 'float32' || y.dtype !== 'float32')
+      return div0([x, y], p);
+    if (typeof process !== 'undefined' && process.env && process.env.EXACT_DIV === '1')
+      return [m.div(x, y)];
+    if (!on64(x) || globalThis.__novamacDiv64 === false)
+      return div0([x, y], p);
+    return [ftz32(core.cast(np.divide(f64(ftz32(x)), f64(ftz32(y))), 'float32'))];
+  };
   return m;
 }
 

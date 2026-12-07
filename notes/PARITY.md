@@ -211,3 +211,57 @@ So the bar is layered:
   the shift comes from the GPU platform of the new VM, not from the parity pass. The two runs already differ at
   step 8 (accept probability 3.18e-22 vs 2.25e-22). WebGPU numerics depend on driver and Dawn build: compare
   posteriors across machines, byte identity only on one machine.
+
+### Parity round 2 (2026-12-07): division, contraction, FFT
+
+Checkpoint: done = items 1 (div) and 5 (FFT) on wasm and Apple WebGPU; upstream drafts in notes/upstream-drafts/.
+No VM: the g4dn.xlarge launch was denied by the permission classifier, so items 2-4 (x86 sum, exp, conv),
+the x86 FFT mode, WebGPU on the T4, seeds.sh and the 128 px rerun are not done and wait for Dan's go-ahead.
+
+- 2026-12-07. Claim: per-op float32 division is exact on wasm via one float64 divide. Repro: `XLA_CPU=arm
+  ACCURATE_MATH=1 node js/eqn-attr.js kernels/replay-16-ref64 make_log_parts_lambda wasm`. Result: confirmed,
+  54/54 div equations exact against eager XLA (was 19 not exact, 0.8 eps). Default on wasm (`__novamacDiv64`).
+- 2026-12-07. Claim: inside fused kernels XLA CPU does not divide exactly. Repro: optimized HLO dump of the
+  chunk runner (`XLA_FLAGS=--xla_dump_to`, 290 divides) plus per-case tests on arm. Result: confirmed, 100%
+  of cases: x / constant (literal, folded, or embedded constant <= 1024 bytes) -> x * float32(1/c); larger
+  constants are hoisted to arguments and divide exactly; (A/B)/C -> A/(B*C); A/(B/C) -> (A*C)/B;
+  A/pow(B,C) -> A*pow(B,-C); A/sqrt(B) -> A*(1/sqrt B). x/exp(y) and x/broadcast(runtime) stay exact.
+- 2026-12-07. Claim: LLVM contracts a*b+c inside XLA's arm fusions. Repro: objdump of the fusion .o files
+  (fmadd, fmla.4s) and emulation. Result: confirmed: a*b+c and c+a*b -> fma (also when ab has other users),
+  c - a*b -> fma(-a, b, c), a*b - c not contracted, a*b + c*d -> fma(a, b, cd), a*b - c*d -> fma(-c, d, ab).
+  Fix: ir-run prep pass `RULES.__prepBody` rewrites the jaxpr the same way (off: `__novamacDivRewrite`,
+  `__novamacContract` = false). Forced drift, 13 kernels (notes in scratch, cmpdrift): with the rewrites the
+  chunk runner log alpha p99 1780 -> 534 eps, hvp_diag_3 p99 2.6 -> 0.8, hvp_diag_1 exact 8 -> 19%; a few
+  outputs move the other way within noise (chunk_runner_2 logdensity p99 3.9 -> 6.5). Kept on by default.
+- 2026-12-07. Claim: XLA CPU's FFT is DUCC0 (pinned aa46a4c2), not pocketfft-in-numpy, and can be
+  reproduced exactly. Repro: tools/ducc_fft_emu.py (float32 transliteration of the passes, twiddles from
+  UnityRoots in double) vs `jnp.fft.rfft2`/`irfft2`. Result: confirmed, 100% bit-identical at 24, 40 and 136
+  points, batches 1 to 61, once two DUCC details are modelled: lines run in SIMD groups of 4 (NEON) without
+  contraction, and the lines left over at the end of each thread's share run the scalar path, which clang
+  compiles with a*b+c contracted to FMA; above 32768 elements the lines are split over the core count (8).
+- 2026-12-07. Claim: XLA's own FFT output depends on the machine. Repro: `XLA_CPU=arm DUCC_THREADS=4 node
+  js/ducc-fft-check.js <vectors>` against vectors from this 8-core Mac. Result: confirmed: 136x136x8 differs
+  on 0.7% (rfft2) / 7.6% (irfft2) of outputs with 4 shares, up to 31% with vlen 8. 16 and 32 px at batch 8
+  are not affected (no remainder lines, one thread). Upstream case: notes/upstream-drafts/ducc-fft-contraction.md.
+- 2026-12-07. Fix: js/ducc-fft.js, DUCC's passes (rfftp2/3/4/5/generic, cfftp3/5/8/generic) vectorized over
+  loop indices and lines with jax-js ops, installed with accurate math. Repro: `python tools/fft_vectors.py
+  <dir>; XLA_CPU=arm DUCC_THREADS=8 node js/ducc-fft-check.js <dir> wasm|webgpu`. Result: 100% bit-identical
+  under jit on wasm and on Apple WebGPU (jax-js np.fft: 18-22% on wasm, 3-12% on WebGPU). eqn-attr fft
+  2.2 eps -> 0.0. Speed under jit: 136x136x8 rfft2 11.6 ms vs 15.8 ms (wasm), 5.3 vs 2.2 ms (WebGPU);
+  24 and 40 points within 1 ms of jax-js. Off: `globalThis.__novamacDucc = false`.
+- 2026-12-07. Claim: Dawn's Metal backend breaks IEEE order in fused kernels. Repro: `node
+  js/repro-wgsl-contract.js`; MSL dump (`enable-dawn-features=dump_shaders`) shows `#pragma METAL fp
+  math_mode(relaxed)`. Result: confirmed: a*b+c is an FMA (72.8% plain), (a+b)-a folds to b, three-term sums
+  reassociate; eager kernels exact. A literal 1 does not separate a product, and jax-js moves constant
+  factors past a ones buffer; an integer xor with a zeros buffer holds. ducc-fft.js routes every WebGPU
+  product and sum through it, and emulates the scalar-path FMA with Dekker/Knuth error-free transforms.
+  Untested on the T4 (Vulkan). Upstream case: notes/upstream-drafts/dawn-metal-math-mode.md.
+- 2026-12-07. Kernel level after FFT, division and contraction (forced drift, wasm, arm refs): per-op the
+  log parts lambda is now bit-exact except 6 divs (0.6 eps, the reciprocal rewrite applied to eager refs)
+  and one exp (0.2); whole kernels still sit at a few eps (loglik p99 3.9-7.5) because XLA's fusions
+  (kLoop plus 274 YNNPACK custom fusions in the chunk runner) order sums differently: next target.
+- 2026-12-07. End to end, 16 px, laptop wasm, arm refs (`XLA_CPU=arm ACCURATE_MATH=1 node js/live.js
+  kernels/replay-16-ref64 wasm`): final log densities 32195.8 / 34268.3 equal Python's with and without the
+  DUCC FFT; positions vs Python 2.3e-6 / 2.2e-6 of the spread with it, 2.0e-6 / 2.1e-6 without (noise level,
+  same decisions). 92.9 s wall, 3.65 GB peak. Published WebGPU and 128 px numbers are not re-measured (no
+  VM); the FFT rule now also runs on WebGPU, so they may move in the last digit and need the T4 rerun.

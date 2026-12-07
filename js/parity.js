@@ -9,7 +9,8 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { loadIR, compile, blobArray } = require('./ir-run');
+const { compile, blobArray } = require('./ir-run');
+const { loadIR } = require('./ir-load');
 
 const DAWN = process.env.DAWN_NODE || '/Users/dandesjardins/DCP/dcp-mac-worker/build-arm64/DCP Worker.app/Contents/Resources/dawn.node';
 

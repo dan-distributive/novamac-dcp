@@ -10,16 +10,8 @@
  */
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
+const ENV = (typeof process !== 'undefined' && process.env) || {};
 
-function loadIR(dir, name)
-{
-  const ir = JSON.parse(fs.readFileSync(path.join(dir, name + '.json'), 'utf8'));
-  const buf = fs.readFileSync(path.join(dir, name + '.bin'));
-  const blob = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-  return { ir, blob };
-}
 
 const TYPED = { float32: Float32Array, int32: Int32Array, uint32: Uint32Array, bool: Uint8Array, float16: Uint16Array };
 
@@ -51,7 +43,7 @@ function sharedConst(jax, blob, rec)
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 const prod = (a) => a.reduce((x, y) => x * y, 1);
 
-const BARRIER = process.env.ROUTINE_BARRIER === '1';
+const BARRIER = ENV.ROUTINE_BARRIER === '1';
 
 function makeRules(jax)
 {
@@ -73,7 +65,7 @@ function makeRules(jax)
   function indexComponent(indices, k)
   {
     const K = indices.shape[indices.shape.length - 1];
-    if (process.env.INDEX_VIA_SLICE === '1')
+    if (ENV.INDEX_VIA_SLICE === '1')
       return core.reshape(core.shrink(indices, indices.shape.map((d, i) => (i === indices.shape.length - 1 ? [k, k + 1] : [0, d]))), indices.shape.slice(0, -1));
     const oh = np.array(Array.from({ length: K }, (_, i) => (i === k ? 1 : 0)), { dtype: indices.dtype === 'uint32' ? 'uint32' : 'int32' });
     return core.reduce(np.multiply(indices, oh), 'Add', [indices.shape.length - 1]);
@@ -886,7 +878,7 @@ function compile(jax, ir, blob, opts = {})
   const { run, runSegmented } = makeInterpreter(jax, blob);
   const weights = ir.weights.map((w) => blobArray(jax, blob, w));
   const consts = ir.consts.map((c) => sharedConst(jax, blob, c));
-  const segment = opts.segment ?? process.env.IR_SEGMENT === '1';
+  const segment = opts.segment ?? ENV.IR_SEGMENT === '1';
   const inner = (ws, cs, xs) => (segment ? runSegmented : run)(ir, [...ws, ...xs], cs);
   const jitted = opts.jit === false || segment ? inner : jax.jit(inner);
   return {
@@ -896,4 +888,4 @@ function compile(jax, ir, blob, opts = {})
   };
 }
 
-module.exports = { loadIR, compile, makeInterpreter, blobArray, sharedConst, Pair };
+module.exports = { compile, makeInterpreter, blobArray, sharedConst, Pair };

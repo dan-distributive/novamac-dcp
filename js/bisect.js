@@ -10,7 +10,8 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { loadIR, makeInterpreter, blobArray, Pair } = require('./ir-run');
+const { makeInterpreter, blobArray, Pair } = require('./ir-run');
+const { loadIR } = require('./ir-load');
 
 function readRef(file)
 {

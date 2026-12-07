@@ -9,6 +9,8 @@
 'use strict';
 const { compile } = require('./ir-run');
 
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
 /** source: { binding, kernel(name) -> { ir, blob } }; opts.segment: ir-run's segmented mode. */
 function makeProvider(jax, source, opts = {})
 {
@@ -33,7 +35,7 @@ function makeProvider(jax, source, opts = {})
       if (!b)
         throw new Error(`no kernel bound to ${JSON.stringify(logical)} (the recorded run never made this call)`);
       const { ir, k } = kernel(b.kernel);
-      const t0 = performance.now();
+      const t0 = now();
       const xs = ins.map((x, i) =>
       {
         const v = ir.invars[i];
@@ -49,7 +51,7 @@ function makeProvider(jax, source, opts = {})
         const shape = r.shape;
         outs.push({ data: await r.data(), shape });
       }
-      const ms = performance.now() - t0;
+      const ms = now() - t0;
       const t = timing[b.kernel] || (timing[b.kernel] = { calls: 0, ms: 0, first: ms });
       t.calls++;
       t.ms += ms;

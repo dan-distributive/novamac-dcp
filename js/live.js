@@ -11,7 +11,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { loadIR } = require('./ir-run');
+const { loadIR } = require('./ir-load');
 const { loadArrays, resolve } = require('./replay-data');
 const { openPack } = require('./pack-load');
 const { makeProvider } = require('./kernel-provider');

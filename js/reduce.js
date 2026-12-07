@@ -10,7 +10,8 @@
  */
 'use strict';
 const fs = require('fs'); const path = require('path');
-const { loadIR, makeInterpreter, blobArray } = require('./ir-run');
+const { makeInterpreter, blobArray } = require('./ir-run');
+const { loadIR } = require('./ir-load');
 (async () => {
   const [dir, name, kArg, device = 'cpu'] = process.argv.slice(2);
   const k = Number(kArg);

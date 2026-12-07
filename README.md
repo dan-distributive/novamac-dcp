@@ -30,7 +30,8 @@ Write-up: [From JAX to JavaScript: a supernova sampler on DCP](https://people.di
 - `js/`: `ir-run.js` (the IR interpreter), `chunk-loop.js` and `setup-tail.js` (the ported sampler), `replay.js`
   (orchestration check), `live.js` (free run), `drift.js`, `eqn-attr.js`, `op-sweep.js` (parity tools),
   `accurate-math.js` (XLA-matching transcendentals and summation order), `dcp-work.js`, `dcp-host.js`, `dcp-sim.js`
-  (the DCP work function, launcher and rehearsal), and `jax-js-dcp.js`, the jax-js bundle with DCP patches
+  (the DCP work function, launcher and rehearsal), and `jax-js-dcp.js`, the jax-js bundle with DCP patches (source:
+  [jax-js-dcp](https://github.com/dan-distributive/jax-js-dcp))
   (published on DCP as the package `jax-js`).
 - `notes/`: `PLAN.md`, `PARITY.md`, `JAXJS-BUGS.md`, `CASE-STUDY.md`.
 - `deck/`, `blog/`: generators for the case-study deck and the blog post.

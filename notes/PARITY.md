@@ -122,6 +122,11 @@ So the bar is layered:
   renoise log alpha and parts (differences of large energies) 5-10x XLA's, from the same sums.
 - Note: jax-js wasm reductions use relaxed-SIMD `relaxed_madd` (fused or not depending on the CPU), so dot
   products can differ between workers: matters for cross-worker determinism, not yet measured.
+- 2026-12-07. Claim: parity holds per seed, not just for the recorded one. Repro: T4, `SIZE=32 bash
+  tools/seeds.sh 1 2 3 4 5 6` (data seed and sampler seed both = s; Python recording, replay, live WebGPU).
+  Result: 6/6 seeds, 12/12 chains: replay 64/64 calls each; final log density equal to 0.1 (|diff| <= 0.1 on
+  ~2.2e5); final positions within 2e-6 to 1.2e-5 of each chain's spread (notes/seeds-32.txt). jax-js ~37 s
+  per run vs Python 190 s.
 - Remaining local error in make_log_parts_lambda (wasm, forced, per equation): fft 2.2 eps, reduce_sum 1.9
   (summation order), conv 0.9, complex mul 0.7, pow 0.3, exp 0.2; every other equation bit-exact.
 - Open: XLA flushes subnormal results to zero (its exp has huge "errors" vs truth exactly there); the

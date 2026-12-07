@@ -321,6 +321,22 @@ function install(RULES, jax)
   RULES.erf_inv = ([x]) => [m.erfInv(x)];
   RULES.atan2 = ([y, x]) => [m.atan2(y, x)];
   RULES.pow = ([x, y]) => [m.pow(x, y)];
+  // XLA CPU's float sum order (measured on make_log_parts_lambda): a single trailing axis whose length is a
+  // multiple of 8 is summed in 8 strided lanes, then the lanes by a halving tree; other sums are sequential,
+  // which is jax-js's own order on wasm. Matches XLA bit for bit on wasm in every traced case.
+  const sum0 = RULES.reduce_sum;
+  RULES.reduce_sum = ([x], p) =>
+  {
+    const nd = x.ndim, n = x.shape[nd - 1];
+    if (x.dtype !== 'float32' || p.axes.length !== 1 || p.axes[0] !== nd - 1 || n % 8 !== 0 || n < 16)
+      return sum0([x], p);
+    const core = jax.core, np = jax.numpy;
+    let acc = core.reduce(core.reshape(x, [...x.shape.slice(0, -1), n / 8, 8]), 'Add', [nd - 1]);
+    const half = (a, lo, hi) => core.shrink(a, a.shape.map((d, i) => (i === nd - 1 ? [lo, hi] : [0, d])));
+    for (let w = 4; w >= 1; w /= 2)
+      acc = np.add(half(acc.ref, 0, w), half(acc, w, 2 * w));
+    return [core.reshape(acc, x.shape.slice(0, -1))];
+  };
   // opt-in: exact per op, but no gain in the log likelihood (fft/reduce order dominate) for +55% memory
   const div0 = RULES.div;
   if (process.env.EXACT_DIV === '1')

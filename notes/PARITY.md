@@ -113,6 +113,15 @@ So the bar is layered:
   kernels/pack-128s webgpu --segment` (ACCURATE_MATH=1) after `node replay.js kernels/replay-128p-search`.
   Result: replay 64/64 calls in order, 0 input mismatches; free run final log density [296251.0, 252638.0]
   vs Python [296251.3, 252638.0] (1e-6 relative), same accept/re-noise decisions in the printed log.
+- 2026-12-07. Claim: XLA CPU sums a single trailing axis of length 8k in 8 strided lanes plus a halving tree,
+  other sums sequentially. Repro: Math.fround emulation of candidate orders on every reduce_sum in
+  make_log_parts_lambda (2048 -> 1: only 8-lane-tree and 32-blocks match; 2 x [8,81] -> 8: only sequential).
+  Result: confirmed for these; rule in accurate-math.js makes all three bit-exact on wasm; chunk runner loglik
+  vs XLA p99 9.9 -> 7.5 eps, vs f64 17.4 -> 13.7 (XLA 10.4). Other shapes (multi-axis, non-trailing) untested.
+- 2026-12-07. Against float64 truth (replay-16-ref64): positions, log prior, score at XLA's own error; the
+  renoise log alpha and parts (differences of large energies) 5-10x XLA's, from the same sums.
+- Note: jax-js wasm reductions use relaxed-SIMD `relaxed_madd` (fused or not depending on the CPU), so dot
+  products can differ between workers: matters for cross-worker determinism, not yet measured.
 - Remaining local error in make_log_parts_lambda (wasm, forced, per equation): fft 2.2 eps, reduce_sum 1.9
   (summation order), conv 0.9, complex mul 0.7, pow 0.3, exp 0.2; every other equation bit-exact.
 - Open: XLA flushes subnormal results to zero (its exp has huge "errors" vs truth exactly there); the

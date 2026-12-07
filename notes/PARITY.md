@@ -90,5 +90,26 @@ So the bar is layered:
   measured (runs out of memory at a 2.5 GB heap on the laptop, either bundle). So the bug did not touch
   these recordings, but it can, depending on which kernel compiles first: fix it before trusting runs.
   Fixed: jax-js@0.1.35 and js/jax-js-dcp.js (2026-12-07).
+- 2026-12-07. Claim: the integer-split pow (the WebGPU-safe rewrite) cut the log likelihood floor.
+  Repro: `ACCURATE_MATH=1 DRIFT_KERNELS=make_chunk_runner_single_chain node js/drift.js kernels/replay-16-search
+  forced wasm` with the committed accurate-math.js (6f8db36) vs the current one. Result: confirmed, loglik
+  p99 32.6 -> 9.9 eps of scale, log alpha p99 3031 -> 520, positions max 12.9 -> 4.3. Same 9.9 with the
+  original and the fixed jax-js bundle, so not bug 5.
+- 2026-12-07. Claim: cos's 31 eps in make_log_parts_lambda (#441, #648) is a reduction error. Repro: the
+  inputs are float32(pi/2), where cos is -4.37e-8; the two-term Cody-Waite carries 36 bits of pi/4.
+  Result: confirmed. Under WebGPU jit Metal also folds j*C1 + j*C2 + j*C3 into j*fround(pi/4) (z off by
+  ~8e-6 at x = 292), so no float split survives there. Fix: five 12-bit integer chunks, each term
+  float(j*m)*2^e exact (no common float factor to distribute): reduced argument within 1 ULP for x up to
+  k*pi/2, k <= 200 (+-3 ULP neighbours), identical on wasm and WebGPU; cos equations now exact.
+- 2026-12-07. Claim: jax-js division is not correctly rounded. Repro: 2^18 random float32 pairs, jax-js
+  `np.divide` vs Math.fround(a/b). Result: confirmed, jax-js computes a*(1/b): 26% off by 1 ULP on wasm,
+  0/subnormal = NaN; XLA's div equations are correctly rounded. Exact division on wasm (scaled `idiv`,
+  which truncates a true quotient; needs `idiv` in jax.core, added to core-exports) makes every div
+  equation exact, but changes loglik 9.9 -> 10.9 eps and raises the chunk runner's peak RSS 0.85 -> 1.33 GB
+  (a frexp-based version that also fixes extreme exponents ran out of memory at 2.5 GB: jax-js inlines
+  each elementwise expression into every consumer). Kept opt-in (EXACT_DIV=1). WebGPU: Metal's WGSL '/' is
+  itself a reciprocal multiply, so no WGSL-level fix; Dawn's Metal math mode would have to change.
+- Remaining local error in make_log_parts_lambda (wasm, forced, per equation): fft 2.2 eps, reduce_sum 1.9
+  (summation order), conv 0.9, complex mul 0.7, pow 0.3, exp 0.2; every other equation bit-exact.
 - Open: XLA flushes subnormal results to zero (its exp has huge "errors" vs truth exactly there); the
   port does not. Matters only if subnormals reach a decision.

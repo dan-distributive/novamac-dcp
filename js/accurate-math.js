@@ -6,13 +6,14 @@
  *          are Cephes single precision (Moshier): Cody-Waite range reduction with split constants, then
  *          minimax polynomials; exponents built from bits, so scaling by 2^k is exact.
  *          install(RULES, jax) replaces the rules for exp, log, log1p, expm1, logistic, tanh, sin, cos,
- *          erf_inv (XLA's formulation) and atan2.
+ *          erf_inv (XLA's formulation), atan2 and pow.
  * @author  Dan Desjardins, with Claude
  * @date    2026-12-07
  */
 'use strict';
 
-const C2_PIO4 = Math.fround(Math.PI / 4 - 0.785400390625);
+// pi/4 as 12-bit integer chunks m * 2^e (60 bits, from 51 decimal digits of pi/4)
+const PIO4_CHUNKS = [[3217, -12], [-36, -24], [-5597, -36], [-3734, -48], [-5084, -60]];
 
 function makeMath(jax)
 {
@@ -104,18 +105,21 @@ function makeMath(jax)
     return np.where(np.isnan(r(x)), x, res);
   }
 
-  /** Cephes sinf/cosf reduction: octant j of |x| * 4/pi, z = |x| - j * pi/4 in three exact parts.
-   *  Accurate to ~1 ULP for |x| up to ~3000 (the novamac angles are small). */
+  /** Cephes sinf/cosf reduction: octant j of |x| * 4/pi, z = |x| - j * pi/4 in five exact parts.
+   *  z within 1 ULP for |x| < ~4e5 (j < 2^19), on wasm and under WebGPU jit alike. */
   function reduce(x)
   {
     const a = np.abs(x);
     let j = np.floor(mul(r(a), c(1.27323954473516)));
     // odd octants round up to the next even one (Cephes), so z is in [-pi/4, pi/4]
     j = add(r(j), core.cast(np.bitwiseAnd(core.cast(j, 'int32'), np.array(1, { dtype: 'int32' })), 'float32'));
-    // two-term Cody-Waite: Dawn's WGSL compile reassociates a three-term subtraction chain (folds j*C3 into
-    // j*C1, an ulp of the high part) but keeps two; C1 has 12 bits so j*C1 is exact for j < 4096
-    const z = sub(sub(a, mul(r(j), c(0.785400390625))), mul(r(j), c(C2_PIO4)));
-    const oct = np.bitwiseAnd(core.cast(j, 'int32'), np.array(7, { dtype: 'int32' }));
+    // each term is float(j * m) * 2^e, exact for j < 2^19: with float products j * C the Metal compiler
+    // distributes j over the chain and subtracts j * fround(pi/4), off by ~1e-5 near multiples of pi/2
+    const ji = core.cast(j, 'int32');
+    let z = a;
+    for (const [m, e] of PIO4_CHUNKS)
+      z = sub(z, mul(core.cast(np.multiply(r(ji), np.array(m, { dtype: 'int32' })), 'float32'), c(2 ** e)));
+    const oct = np.bitwiseAnd(ji, np.array(7, { dtype: 'int32' }));
     return { z, oct };
   }
   const sinPoly = (z, zz) => add(mul(mul(horner(r(zz), [-1.9515295891E-4, 8.3321608736E-3, -1.6666654611E-1]), zz), r(z)), z);
@@ -193,8 +197,116 @@ function makeMath(jax)
     return np.where(np.logicalOr(np.isnan(x), np.isnan(y)), c(NaN), res);
   }
 
+  /** x = m * 2^e with m in [sqrt(1/2), sqrt(2)), e an integer-valued float (x > 0, subnormals included) */
+  function frexpSym(x)
+  {
+    const tiny = np.less(r(x), c(1.17549435e-38));
+    const xs = np.where(r(tiny), mul(r(x), c(16777216)), x);
+    const bits = core.bitcast(xs, 'int32');
+    const e0 = sub(core.cast(np.bitwiseAnd(np.bitwiseRightShift(r(bits), i32(23)), i32(255)), 'float32'),
+      np.where(tiny, c(126 + 24), c(126)));
+    const m0 = core.bitcast(np.bitwiseOr(np.bitwiseAnd(bits, i32(0x007fffff)), i32(0x3f000000)), 'float32');  // [0.5, 1)
+    const low = np.less(r(m0), c(0.707106781186547524));
+    return { m: np.where(r(low), add(r(m0), r(m0)), m0), e: np.where(low, sub(r(e0), c(1)), e0) };
+  }
+  /** keeps the sign, the exponent and the top 11 stored mantissa bits (12 significant): by integer masking,
+   *  which no float reassociation can undo */
+  const high12 = (y) => core.bitcast(np.bitwiseAnd(core.bitcast(y, 'int32'), i32(0xfffff000 | 0)), 'float32');
+
+  /** x^y, ~1-2 ULP: 2^(y * log2 x) with y * e kept exact in two parts (y split into 12-bit halves, e < 2^9),
+   *  so only y * log2(m), |log2 m| <= 0.5, carries rounding. Negative x: integer y only (sign by parity). */
+  function pow(x, y)
+  {
+    const ax = np.abs(r(x));
+    const { m, e } = frexpSym(r(ax));
+    const l2m = mul(log(m), c(1.4426950408889634));
+    // y * e split as ai + af + b, ai an integer, in integer arithmetic (a GPU compiler may reassociate any
+    // float sum through a large value; it cannot touch ints): yh = Y * 2^k, Y a 12-bit integer
+    const ybits = core.bitcast(r(y), 'int32');
+    const E = np.bitwiseAnd(np.bitwiseRightShift(r(ybits), i32(23)), i32(255));
+    const M = np.bitwiseRightShift(np.bitwiseOr(np.bitwiseAnd(r(ybits), i32(0x7ff000)), i32(0x800000)), i32(12));
+    const Y = np.where(np.less(ybits, i32(0)), np.negative(r(M)), M);
+    const normal = np.greater(r(E), i32(0));
+    const Yn = np.where(r(normal), Y, i32(0));
+    const k = np.subtract(E, i32(127 + 11));                       // yh = Yn * 2^k
+    const yh = mul(core.cast(r(Yn), 'float32'), pow2(np.clip(core.cast(r(k), 'float32'), -126, 127)));
+    const yl = sub(r(y), yh);                                       // exact, |yl| < 2^-11 |y|
+    const ei = core.cast(r(e), 'int32');
+    const P = np.multiply(Yn, ei);                                  // |P| < 2^12 * 2^8: exact
+    const sh = np.clip(np.negative(r(k)), 0, 30);                   // a = P * 2^k; k >= 0: a is an integer
+    // floor(P / 2^sh) by integer floor division: jax-js's WGSL rejects variable-amount shifts on i32
+    const D = core.cast(pow2(core.cast(sh, 'float32')), 'int32');
+    const aiInt = np.floorDivide(r(P), r(D));
+    const rem = np.subtract(r(P), np.multiply(r(aiInt), D));
+    const scale = pow2(np.clip(core.cast(r(k), 'float32'), -126, 0));
+    const kPos = np.greaterEqual(r(k), i32(0));
+    // k < -30 (|yh| < 2^-18): the shift is clipped; a is then tiny and af = a - ai is exact enough in float
+    const deep = np.less(r(k), i32(-30));
+    const ai = np.where(r(kPos), mul(core.cast(r(P), 'float32'), pow2(np.clip(core.cast(k, 'float32'), 0, 127))), core.cast(aiInt, 'float32'));
+    const aDeep = sub(mul(core.cast(r(P), 'float32'), r(scale)), core.cast(np.floorDivide(r(P), i32(1 << 30)), 'float32'));
+    const af = np.where(kPos, c(0), np.where(deep, aDeep, mul(core.cast(rem, 'float32'), scale)));
+    P.dispose?.();
+    const b = mul(r(yl), e);                                        // |b| small
+    const s = add(add(af, b), mul(r(y), l2m));
+    yl.dispose?.();
+    const ns = np.round(r(s));
+    const f = sub(s, r(ns));
+    const n = add(ai, ns);
+    const n1 = np.floor(mul(r(n), c(0.5)));                      // 2^n in two exact steps
+    // Cephes exp2f polynomial on f in [-0.5, 0.5]: 2^f = 1 + f * P(f); not exp(f * ln2), whose
+    // (f * ln2) * log2(e) a GPU compiler may fold
+    const e2 = add(mul(horner(r(f), [1.535336188319500E-004, 1.339887440266574E-003, 9.618437357674640E-003,
+      5.550332471162809E-002, 2.402264791363012E-001, 6.931472028550421E-001]), f), c(1));
+    const p = mul(mul(e2, pow2(np.clip(r(n1), -126, 127))),
+      pow2(np.clip(sub(r(n), n1), -126, 127)));
+    const big = np.greater(r(n), c(255)), small = np.less(n, c(-300));
+    let res = np.where(big, c(Infinity), np.where(small, c(0), p));
+    // specials, in IEEE pow order
+    const yInt = np.equal(np.floor(r(y)), r(y));
+    const yOdd = np.logicalAnd(r(yInt), np.equal(np.subtract(r(y), mul(np.floor(mul(r(y), c(0.5))), c(2))), c(1)));
+    const xNeg = np.less(r(x), c(0));
+    res = np.where(r(xNeg), np.where(yInt, np.where(r(yOdd), np.negative(r(res)), r(res)), c(NaN)), res);
+    const xZero = np.equal(r(ax), c(0));
+    const zeroRes = np.where(np.less(r(y), c(0)), np.where(r(yOdd), np.where(np.signbit(r(x)), c(-Infinity), c(Infinity)), c(Infinity)),
+      np.where(yOdd, mul(r(x), c(1)), c(0)));
+    res = np.where(xZero, zeroRes, res);
+    const xInf = np.equal(r(ax), c(Infinity));
+    res = np.where(xInf, np.where(np.less(r(y), c(0)), c(0), c(Infinity)), res);   // sign of -inf^odd: rare, not used
+    res = np.where(np.isnan(r(x)), r(x), np.where(np.isnan(r(y)), r(y), res));
+    ax.dispose?.();
+    xNeg.dispose?.();
+    return np.where(np.logicalOr(np.equal(y, c(0)), np.equal(x, c(1))), c(1), res);
+  }
+
+  /** Correctly rounded a / b, as XLA divides (jax-js computes a * (1/b): off by 1 ULP on ~25% of inputs).
+   *  idiv truncates the true quotient, which is exact once a is scaled by 2^k so |a/b| * 2^k >= 2^23 (every
+   *  float there is an integer); k comes from the exponent of a * (1/b). Where a * 2^k or the quotient
+   *  leaves the normal range, and for zero, infinite or NaN operands, a * (1/b) stays. Wasm only: on WebGPU
+   *  (Metal) WGSL '/' is itself a reciprocal multiply. Kept small: jax-js inlines it into every consumer. */
+  function div(a, b)
+  {
+    const q0 = np.multiply(r(a), core.reciprocal(r(b)));
+    if (!core.idiv || q0.device === 'webgpu')
+    {
+      a.dispose?.();
+      b.dispose?.();
+      return q0;
+    }
+    const e = np.bitwiseAnd(np.bitwiseRightShift(core.bitcast(r(q0), 'int32'), i32(23)), i32(255));
+    // k = 151 - biased exponent, as two halves so each 2^k half is a normal float
+    const k = np.clip(np.subtract(i32(151), r(e)), -100, 100);
+    const k1 = np.floorDivide(r(k), i32(2)), k2 = np.subtract(k, r(k1));
+    const p2 = (n) => core.bitcast(np.bitwiseLeftShift(np.add(n, i32(127)), i32(23)), 'float32');
+    const as = np.multiply(np.multiply(a, p2(r(k1))), p2(r(k2)));
+    const t = core.idiv(r(as), b);
+    const q = np.multiply(np.multiply(t, p2(np.negative(k1))), p2(np.negative(k2)));
+    const ok = np.logicalAnd(np.logicalAnd(np.greaterEqual(r(e), i32(27)), np.lessEqual(e, i32(227))),
+      np.logicalAnd(np.isfinite(r(as)), np.greaterEqual(np.abs(as), c(1.1754943508222875e-38))));
+    return np.where(ok, q, q0);
+  }
+
   return {
-    exp, log, expm1, logistic, tanh, log1p, erfInv, atan2,
+    exp, log, expm1, logistic, tanh, log1p, erfInv, atan2, pow, div,
     sin: (x) => sincos(x, false),
     cos: (x) => sincos(x, true),
   };
@@ -208,6 +320,11 @@ function install(RULES, jax)
     RULES[k] = ([x]) => [m[k](x)];
   RULES.erf_inv = ([x]) => [m.erfInv(x)];
   RULES.atan2 = ([y, x]) => [m.atan2(y, x)];
+  RULES.pow = ([x, y]) => [m.pow(x, y)];
+  // opt-in: exact per op, but no gain in the log likelihood (fft/reduce order dominate) for +55% memory
+  const div0 = RULES.div;
+  if (process.env.EXACT_DIV === '1')
+    RULES.div = ([x, y], p) => (x.dtype === 'float32' && y.dtype === 'float32' ? [m.div(x, y)] : div0([x, y], p));
   return m;
 }
 

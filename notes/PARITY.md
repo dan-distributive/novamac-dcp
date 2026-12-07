@@ -1,0 +1,85 @@
+# Numerical parity plan (novamac on jax-js vs JAX/XLA)
+
+Dan, 2026-12-07: numerical parity is critical; perf and memory tuning come after it. Method taken
+from the 3KIDNAS Fortran-to-JS parity work (~/DCP/3KIDNAS: JS_FORTRAN_PARITY_BISECTION_LEDGER.md,
+JS_FORTRAN_PARITY_SESSION_2026-09-15.md / -09-28.md, BOOTSTRAP_RESAMPLE_DIVERGENCE.md), which got
+to 134/134 realizations bit-identical.
+
+## Rules carried over from 3KIDNAS
+
+1. Ledger discipline: nothing is "ruled out" without an executed repro; nothing is a "root cause"
+   until a minimal repro shows the same divergence pattern. Wrong evidence is struck, not deleted.
+2. Compare bit patterns (float32 ULPs), never printed decimals.
+3. Force identical inputs, including hidden state, to separate "does the math agree" from "did the
+   trajectories part". Here the RNG keys are explicit kernel inputs and the host PRNG is exact
+   integer threefry, so there is no hidden RNG state to force (unlike 3KIDNAS's idum).
+4. Bisect back to the first divergence, not to where the symptom shows: a call-1 error took 98
+   evaluations to surface in 3KIDNAS.
+5. Discrete decisions amplify ULPs (3KIDNAS: particle counts, Nelder-Mead near-ties). Here: HMC
+   accept/reject, Gibbs accept, re-noise accept, block releases, step-size adaptation thresholds.
+   Measure the margin at every flip.
+6. Do not declare "chaotic, irreducible" early: 3KIDNAS's first such conclusion was wrong.
+7. Test one object and seed alone before mixing sources of randomness.
+8. Do not trust comments or "should fuse / should not fuse" claims: check the generated code.
+
+## Where bit-exactness can and cannot hold
+
+XLA CPU and jax-js are different compilers, unlike 3KIDNAS where both sides ran the same libm
+(fdlibm) and the same FFTW codelets. Expected per-op differences:
+- transcendentals (exp, log, tanh, logistic, erf, sin/cos, pow): XLA CPU uses its own polynomial
+  approximations; jax-js uses its own on wasm and WGSL built-ins on WebGPU (vendor-specific);
+- fused multiply-add: XLA CPU (LLVM) may contract; wasm has no FMA; WGSL compilers may fuse;
+- reduction order (sums, dot products, convolutions): XLA vectorises and tiles, jax-js has its own
+  order, WebGPU workgroup trees differ again;
+- subnormals: WebGPU may flush to zero.
+
+So the bar is layered:
+- per kernel, forced inputs: a measured ULP noise floor per output (median / p99 / max), no
+  discrete flips; any outlier is a bug until a repro says otherwise;
+- orchestration: exact (already: replay passes every branch, host math f64 like numpy);
+- short runs: same decisions, final log densities equal to print precision (already at 16 px);
+- long runs, where float32 differences eventually flip an accept decision: the posterior, not the
+  trajectory. Distributions over seeds and objects must agree (as 3KIDNAS's UPDATE 13 concluded for
+  bootstraps): per-parameter means within their Monte Carlo errors, chain diagnostics alike.
+- A "parity numerics" mode, if a kernel's floor is too high: on wasm, transcendentals ported to
+  match XLA's approximations bit for bit (as fdlibm was ported for 3KIDNAS); production keeps the
+  fast built-ins. Not possible for WGSL built-ins on the GPU.
+
+## Tools
+
+- js/replay.js: orchestration, recorded outputs fed back (done, every branch).
+- js/drift.js forced: every recorded call on the device with Python's inputs, ULPs per output.
+- js/drift.js shadow: free run, each call compared with Python's at the same position: first input
+  drift, growth, first discrete flip.
+- To build: op-level sweeps (jax.jit(jnp.exp) etc. vs jax-js on the same 1e7 float32 inputs, per
+  device) to attribute a kernel's floor to ops; decision-margin report at each flip; multi-seed
+  posterior comparison (on the T4, never the laptop).
+
+## Ledger
+
+(entries: date, claim, repro, result)
+- 2026-12-07. Claim: per kernel, with Python's inputs forced, jax-js wasm makes no discrete decision
+  differently. Repro: `node js/drift.js kernels/replay-16-search forced wasm`. Result: confirmed, 0 flips
+  on every call (notes/drift-16-forced-wasm.txt). Positions 92-99% bit-exact; sums over pixels (log
+  likelihood) 35-45 eps of scale; log alpha (a difference of two large energies) is where the noise
+  concentrates.
+- 2026-12-07. Claim: jax-js transcendentals are the dominant per-op defect. Repro: `python
+  tools/op_sweep.py kernels/op-sweep`, `node js/op-sweep.js kernels/op-sweep wasm|webgpu`, 1M inputs per
+  op. Result: confirmed. vs float64 truth, p99 (XLA in brackets): wasm log 4590 (1), sin/cos ~700 (0),
+  pow 409 (0), erf_inv 48 (1), exp 47 (1), atan2 22 (1), logistic 9 (1); WebGPU (Apple M2) exp 45,
+  log 28, sin/cos ~800, pow 53, tanh outliers to 260k ULP near 0, even sqrt 2 ULP. sqrt/rsqrt on wasm
+  are bit-identical to XLA.
+- 2026-12-07. Fix: js/accurate-math.js (Cephes single precision, ACCURATE_MATH=1). Result after: exp
+  98.4% bit-identical to XLA (XLA evidently uses the same algorithm) and <= 1 ULP of truth; logistic
+  99.5% bit-identical; log, sin, cos, atan2, tanh <= 1 ULP at p99; expm1 2; erf_inv 3 (was 48). Same
+  on WebGPU once sin/cos used a two-term reduction (below). pow not yet fixed.
+- 2026-12-07. Claim: Dawn's WGSL compile reassociates a three-term subtraction chain inside a jitted
+  (fused) kernel. Repro: /private scratch redprobe2.js, x = 99.7, j = 128: `((a - j*C1) - j*C2) - j*C3`
+  differs from the exact sequential result on WebGPU under jit only (wasm, and eager WebGPU, exact);
+  two-term chains are kept. Runtime constants and a bitcast round trip do not prevent it. Result:
+  confirmed; sin/cos reduction changed to two terms (12-bit C1).
+- 2026-12-07. Accurate math inside the kernels (forced inputs, wasm): log prior p99 107 -> 8 eps,
+  5.7 -> 1.9; log likelihood 41 -> 33 eps only, so the likelihood's floor has another main source:
+  being attributed per equation (js/eqn-attr.js, REPLAY_EQN).
+- Open: XLA flushes subnormal results to zero (its exp has huge "errors" vs truth exactly there); the
+  port does not. Matters only if subnormals reach a decision.

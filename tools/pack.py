@@ -56,7 +56,7 @@ def _state_arrays(src):
     man = json.load(open(os.path.join(src, "arrays.json")))
     blob = open(os.path.join(src, "arrays.bin"), "rb").read()
     return {m["name"]: np.frombuffer(blob[m["offset"]:m["offset"] + m["nbytes"]], dtype=m["dtype"]).reshape(m["shape"])
-            for m in man if not re.fullmatch(r"c\d+_(in|out)_\d+", m["name"])}
+            for m in man if not re.fullmatch(r"c\d+_(in|out|ref)_\d+", m["name"])}
 
 
 def _apply(recipe, arrays):
@@ -109,7 +109,7 @@ def _write_object(odir, src, obj_bytes):
     arrays = open(os.path.join(src, "arrays.bin"), "rb").read()
     keep, blob = [], bytearray()
     for m in man:
-        if re.fullmatch(r"c\d+_(in|out)_\d+", m["name"]):
+        if re.fullmatch(r"c\d+_(in|out|ref)_\d+", m["name"]):
             continue
         _align(blob)
         keep.append({**m, "offset": len(blob)})

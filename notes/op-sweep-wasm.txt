@@ -1,0 +1,37 @@
+jax-js wasm vs XLA float32, both vs float64 truth (float32 ULPs)
+exp       vs XLA  27.6% exact, p99 47, p99.9 68, max 8388352
+          js vs truth  27.2% exact, p99 47, p99.9 66, max 5929772
+          XLA vs truth  90.4% exact, p99 1, p99.9 5927737, max 8388326
+log       vs XLA  41.2% exact, p99 4589, p99.9 51458, max 21757937
+          js vs truth  40.8% exact, p99 4590, p99.9 51458, max 21757937
+          XLA vs truth  94.1% exact, p99 1, p99.9 1, max 1
+logistic  vs XLA  82.7% exact, p99 9, p99.9 15, max 18
+          js vs truth  56.1% exact, p99 9, p99.9 16, max 18
+          XLA vs truth  65.6% exact, p99 1, p99.9 2, max 2
+rsqrt     vs XLA 100.0% exact, p99 0, p99.9 0, max 0
+          js vs truth  75.3% exact, p99 1, p99.9 1, max 1
+          XLA vs truth  75.3% exact, p99 1, p99.9 1, max 1
+sqrt      vs XLA 100.0% exact, p99 0, p99.9 0, max 0
+          js vs truth 100.0% exact, p99 0, p99.9 0, max 0
+          XLA vs truth 100.0% exact, p99 0, p99.9 0, max 0
+expm1     vs XLA  58.1% exact, p99 5, p99.9 8, max 11
+          js vs truth  57.5% exact, p99 5, p99.9 8, max 11
+          XLA vs truth  98.3% exact, p99 1, p99.9 1, max 1
+sin       vs XLA  20.9% exact, p99 709, p99.9 5803, max 2918577
+          js vs truth  20.9% exact, p99 709, p99.9 5803, max 2918577
+          XLA vs truth 100.0% exact, p99 0, p99.9 0, max 0
+cos       vs XLA  19.1% exact, p99 707, p99.9 5819, max 1483319
+          js vs truth  19.1% exact, p99 707, p99.9 5819, max 1483319
+          XLA vs truth 100.0% exact, p99 0, p99.9 0, max 1
+erf_inv   vs XLA  14.7% exact, p99 48, p99.9 53, max 56
+          js vs truth  13.6% exact, p99 48, p99.9 52, max 55
+          XLA vs truth  72.7% exact, p99 1, p99.9 1, max 2
+atan2     vs XLA   8.7% exact, p99 22, p99.9 24, max 26
+          js vs truth  18.5% exact, p99 22, p99.9 24, max 26
+          XLA vs truth  89.6% exact, p99 1, p99.9 1, max 1
+pow       vs XLA  19.9% exact, p99 409, p99.9 624, max 831
+          js vs truth  19.9% exact, p99 409, p99.9 624, max 831
+          XLA vs truth  99.4% exact, p99 0, p99.9 1, max 1
+tanh      vs XLA  35.3% exact, p99 6, p99.9 53, max 57474
+          js vs truth  44.8% exact, p99 6, p99.9 53, max 57474
+          XLA vs truth  41.6% exact, p99 3, p99.9 4, max 4

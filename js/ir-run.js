@@ -501,6 +501,9 @@ function threefry2x32(jax, k1, k2, x1, x2)
 function makeInterpreter(jax, blob)
 {
   const RULES = makeRules(jax);
+  // ~1 ULP transcendentals (accurate-math.js) in place of jax-js's own: opt-in while being validated
+  if (ENV.ACCURATE_MATH === '1')
+    require('./accurate-math').install(RULES, jax);
   const np = jax.numpy, core = jax.core, lax = jax.lax;
 
   const NONFINITE = { nan: NaN, inf: Infinity, '-inf': -Infinity };

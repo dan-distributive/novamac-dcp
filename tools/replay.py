@@ -31,6 +31,14 @@ import numpy as np  # noqa: E402
 # search (JS runs the search, the start checks and the first save too: js/setup-tail.js)
 CAPTURE_AT = os.environ.get("REPLAY_AT", "loop")
 STOP = os.environ.get("REPLAY_STOP") == "1"
+# REPLAY_REF64=1: every recorded call is also evaluated in float64 (x64, same inputs, same random draws),
+# saved as c<seq>_ref_<i>: the truth both the JAX float32 outputs and the port's are measured against
+REF64 = os.environ.get("REPLAY_REF64") == "1"
+# REPLAY_EQN=<kernel>[,<kernel>]: for the first concrete call of each, every top-level equation of its
+# normalised jaxpr is evaluated eagerly and its inputs and outputs saved (eqn-<kernel>.{json,bin}), so
+# js/eqn-attr.js can measure each op's own error with XLA's inputs forced in
+EQN_KERNELS = [k for k in os.environ.get("REPLAY_EQN", "").split(",") if k]
+_eqn_done = set()
 
 
 class _Captured(Exception):
@@ -75,6 +83,42 @@ def write_arrays(path, arrays):
 _orig_call = dep_trace.JitSpy.__call__
 
 
+def _ref64(spy, args, kw):
+    from ref64 import ref64
+    return ref64(spy._jitted, args, kw, key=spy._key)
+
+
+def _eqn_trace(spy, name, args, kw):
+    import jax.extend.core as jex
+    from normalize import normalize
+    closed = normalize(spy._jitted.trace(*args, **kw).jaxpr)
+    jaxpr = closed.jaxpr
+    env, arrays, eqns = {}, {}, []
+    read = lambda v: v.val if isinstance(v, jex.Literal) else env[v]  # noqa: E731
+    for v, c in zip(jaxpr.constvars, closed.consts):
+        env[v] = c
+    for v, a in zip(jaxpr.invars, jax.tree_util.tree_leaves((args, kw))):
+        env[v] = a
+    for i, e in enumerate(jaxpr.eqns):
+        ins = [read(v) for v in e.invars]
+        out = e.primitive.bind(*ins, **e.params)
+        outs = out if e.primitive.multiple_results else [out]
+        for tag, xs in (("in", ins), ("out", outs)):
+            for k, x in enumerate(xs):
+                a = np.asarray(x)
+                if np.iscomplexobj(a):    # the port carries complex as (re, im) float32 pairs
+                    arrays[f"e{i}_{tag}_{k}_re"], arrays[f"e{i}_{tag}_{k}_im"] = a.real.copy(), a.imag.copy()
+                else:
+                    arrays[f"e{i}_{tag}_{k}"] = a
+        for v, o in zip(e.outvars, outs):
+            if not isinstance(v, jex.DropVar):
+                env[v] = o
+        eqns.append({"i": i, "prim": e.primitive.name, "n_in": len(ins), "n_out": len(outs)})
+    write_arrays(os.path.join(OUT, f"eqn-{name}"), arrays)
+    with open(os.path.join(OUT, f"eqn-{name}.eqns.json"), "w") as fh:
+        json.dump(eqns, fh)
+
+
 def _logged_call(self, *args, **kw):
     out = _orig_call(self, *args, **kw)
     leaves = jax.tree_util.tree_leaves((args, kw))
@@ -88,6 +132,15 @@ def _logged_call(self, *args, **kw):
                       "out_tree": str(jax.tree_util.tree_structure(out))})
         _save(f"c{seq}_in", ins)
         _save(f"c{seq}_out", outs)
+        if name in EQN_KERNELS and name not in _eqn_done:
+            _eqn_done.add(name)
+            _eqn_trace(self, name, args, kw)
+        if REF64:
+            try:
+                for i, a in enumerate(_ref64(self, args, kw)):
+                    _arrays[f"c{seq}_ref_{i}"] = a
+            except Exception as e:  # noqa: BLE001 -- a kernel that will not run in x64 just has no reference
+                calls[-1]["ref_error"] = repr(e)[:200]
     return out
 
 

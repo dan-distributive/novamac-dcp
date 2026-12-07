@@ -196,6 +196,19 @@ Times are EST.
 - Baselines on the same machine with `tools/time_sample.py` (no recording hooks): JAX on CUDA 366 s end to end.
 - Deck: deck/make_deck.py (style of the 3KIDNAS "Twelve days" deck); blog: blog/build.py.
 
+## 11. Parity round 2: the FFT, bit for bit (2026-12-07, evening)
+
+JAX's CPU FFT is DUCC0. Transliterating its passes into float32 Python matched XLA on most outputs but
+not all, and the misses pointed at DUCC's scheduling, not its math: lines run four at a time in NEON
+vectors, and the leftover lines at the end of each thread's share take a scalar path that clang compiles
+with fused multiply-adds. Modelled that way (including the split over 8 cores above 32768 elements), the
+emulation matched XLA on every output, and js/ducc-fft.js now does the same with jax-js ops: bit-identical
+on wasm and on the Mac's WebGPU, at the speed of jax-js's own FFT under jit. Two side findings: XLA's FFT
+gives different bits on machines with different core counts, and Dawn compiles WGSL for Metal in relaxed
+math mode, so every product and sum in the GPU FFT goes through an integer barrier. Division and FMA
+contraction were matched to XLA's compiled code the same way. Upstream drafts are in notes/upstream-drafts/;
+the x86 and T4 halves wait for a VM.
+
 ## Gotchas found (running list)
 
 1. `jax.core.ClosedJaxpr` / `jax.core.Jaxpr` are gone from the public `jax.core` in jax 0.12: walk

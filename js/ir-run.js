@@ -33,6 +33,21 @@ function blobArray(jax, blob, rec)
   return jax.core.reshape(jax.numpy.array(data, { dtype: rec.dtype }), rec.shape);
 }
 
+/** A blob constant, loaded onto the device once per (blob, offset, dtype, shape) and shared: packed
+ *  kernels (tools/pack.py) point every copy of a weight at one offset. Callers get .ref, never the
+ *  cached array itself. */
+const sharedConsts = new WeakMap();
+function sharedConst(jax, blob, rec)
+{
+  if (!sharedConsts.has(blob))
+    sharedConsts.set(blob, new Map());
+  const m = sharedConsts.get(blob);
+  const key = `${rec.offset}:${rec.dtype}:${rec.shape.join('x')}`;
+  if (!m.has(key))
+    m.set(key, blobArray(jax, blob, rec));
+  return m.get(key).ref;
+}
+
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 const prod = (a) => a.reduce((x, y) => x * y, 1);
 
@@ -510,7 +525,7 @@ function makeInterpreter(jax, blob)
   function bodyConsts(body)
   {
     if (!constCache.has(body))
-      constCache.set(body, body.consts.map((c) => blobArray(jax, blob, c)));
+      constCache.set(body, body.consts.map((c) => sharedConst(jax, blob, c)));
     return constCache.get(body).map((c) => c.ref);
   }
   const sub = (p) => p.__jaxpr__;
@@ -870,7 +885,7 @@ function compile(jax, ir, blob, opts = {})
 {
   const { run, runSegmented } = makeInterpreter(jax, blob);
   const weights = ir.weights.map((w) => blobArray(jax, blob, w));
-  const consts = ir.consts.map((c) => blobArray(jax, blob, c));
+  const consts = ir.consts.map((c) => sharedConst(jax, blob, c));
   const segment = opts.segment ?? process.env.IR_SEGMENT === '1';
   const inner = (ws, cs, xs) => (segment ? runSegmented : run)(ir, [...ws, ...xs], cs);
   const jitted = opts.jit === false || segment ? inner : jax.jit(inner);
@@ -881,4 +896,4 @@ function compile(jax, ir, blob, opts = {})
   };
 }
 
-module.exports = { loadIR, compile, makeInterpreter, blobArray, Pair };
+module.exports = { loadIR, compile, makeInterpreter, blobArray, sharedConst, Pair };

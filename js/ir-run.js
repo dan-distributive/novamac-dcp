@@ -502,7 +502,8 @@ function makeInterpreter(jax, blob)
 {
   const RULES = makeRules(jax);
   // ~1 ULP transcendentals (accurate-math.js) in place of jax-js's own: opt-in while being validated
-  if (ENV.ACCURATE_MATH === '1')
+  // sandboxes have no environment: the DCP work function sets globalThis.__novamacAccurateMath
+  if (ENV.ACCURATE_MATH === '1' || globalThis.__novamacAccurateMath === true)
     require('./accurate-math').install(RULES, jax);
   const np = jax.numpy, core = jax.core, lax = jax.lax;
 

@@ -1,0 +1,27 @@
+job QYRT8FMknZTv1WZUHQP7fW
+[worker] [ 'Progress out of bounds: 109.5%, last: 100.0%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 0.0%' ]
+result 0: webgpu, load 6.7 s, sample 110.4 s
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+result 2: webgpu, load 6.5 s, sample 55.5 s
+[worker] [ 'Progress out of bounds: 109.5%, last: 0.0%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 100.0%' ]
+result 1: webgpu, load 6.7 s, sample 111.0 s
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+[worker] [ 'Progress out of bounds: 109.5%, last: 109.5%' ]
+status {"runStatus":"finished","total":4,"distributed":4,"computed":4,"job":"QYRT8FMknZTv1WZUHQP7fW"}
+result 3: webgpu, load 6.6 s, sample 55.8 s
+done: 4 results in results/

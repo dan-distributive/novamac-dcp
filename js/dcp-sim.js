@@ -14,7 +14,7 @@ const http = require('http');
 const path = require('path');
 
 const DAWN = process.env.DAWN_NODE || '/Users/dandesjardins/DCP/dcp-mac-worker/build-arm64/DCP Worker.app/Contents/Resources/dawn.node';
-const MODULES = ['./jax-js-dcp', './ir-run', './chunk-loop', './host-prng', './kernel-provider', './pack-load', './setup-tail'];
+const MODULES = ['./jax-js-dcp', './ir-run', './chunk-loop', './host-prng', './kernel-provider', './pack-load', './setup-tail', './accurate-math'];
 
 (async () =>
 {
@@ -42,11 +42,20 @@ const MODULES = ['./jax-js-dcp', './ir-run', './chunk-loop', './host-prng', './k
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
 
+  // job.requires modules are evaluated without process (as in a sandbox), each once
+  const loaded = new Map();
   const sandboxRequire = (name) =>
   {
     if (!MODULES.includes(name))
       throw new Error(`require('${name}'): not in job.requires`);
-    return require(name);
+    if (!loaded.has(name))
+    {
+      const mod = { exports: {} };
+      loaded.set(name, mod);
+      const src = fs.readFileSync(path.join(__dirname, name + '.js'), 'utf8');
+      new Function('require', 'module', 'exports', 'process', src)(sandboxRequire, mod, mod.exports, undefined);
+    }
+    return loaded.get(name).exports;
   };
   const updates = [];
   const progress = (f) => { updates.push([Date.now(), f]); };

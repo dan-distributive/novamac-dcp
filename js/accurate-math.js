@@ -339,7 +339,7 @@ function install(RULES, jax)
   };
   // opt-in: exact per op, but no gain in the log likelihood (fft/reduce order dominate) for +55% memory
   const div0 = RULES.div;
-  if (process.env.EXACT_DIV === '1')
+  if (typeof process !== 'undefined' && process.env && process.env.EXACT_DIV === '1')
     RULES.div = ([x, y], p) => (x.dtype === 'float32' && y.dtype === 'float32' ? [m.div(x, y)] : div0([x, y], p));
   return m;
 }

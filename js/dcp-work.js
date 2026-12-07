@@ -25,6 +25,8 @@ async function novamacWork(datum, arg)
     const { makeProvider } = require('./kernel-provider');
     const { runSample } = require('./setup-tail');
 
+    // XLA-matching math (the parity mode) unless the job turns it off
+    globalThis.__novamacAccurateMath = arg.accurate !== false;
     await jax.init();
     const device = arg.device || (globalThis.navigator && navigator.gpu ? 'webgpu' : 'wasm');
     jax.defaultDevice(device);
@@ -52,7 +54,7 @@ async function novamacWork(datum, arg)
       if (m.startsWith('step '))
       {
         chunk++;
-        done = 0.05 + 0.95 * chunk / nChunks;
+        done = Math.min(1, 0.05 + 0.95 * chunk / nChunks);  // setup chunks can push the count past nChunks
         progress(done);
       }
     });

@@ -111,7 +111,8 @@ html = f"""<!DOCTYPE html>
       Each supernova is independent, which is exactly the shape of work DCP is built for. The catch is the language. DCP
       workers run JavaScript and WebAssembly in a sandbox, on whatever machines are idle, and JAX is Python on top of
       Google's XLA compiler. This post is about how we crossed that gap: without rewriting the science, without trusting
-      anything we had not measured, and with Claude doing most of the typing.
+      anything we had not measured, and with Claude doing most of the typing. The code is on
+      <a href="https://github.com/dan-distributive/novamac-dcp" target="_blank" rel="noopener">GitHub</a>.
     </p>
 
     <div class="stats">
@@ -244,6 +245,26 @@ const results = await job.exec();</code></pre>
       job failed on it in seconds; the harness now hides <code>process</code> from every module too.
     </p>
 
+    <h2>The clock: 11 hours</h2>
+    <p>From the first look at the submission to the DCP job, on 7 December 2026 (times EST):</p>
+    <table>
+      <tbody>
+        <tr><td class="n">01:04</td><td>First prompt: "one looks like it uses jax"</td></tr>
+        <tr><td class="n">01:42</td><td>Dependency taxonomy, coverage map against jax-js, research and a revised plan</td></tr>
+        <tr><td class="n">02:00</td><td>The diffusion model's energy and gradient match JAX on WebGPU</td></tr>
+        <tr><td class="n">03:12</td><td>The whole sampler runs on jax-js and matches Python (16 px)</td></tr>
+        <tr><td class="n">09:20</td><td>128 px end to end on a T4 matches Python (after a 2 h 40 min pause and parity work)</td></tr>
+        <tr><td class="n">09:53</td><td>Six seeds match Python, chain by chain</td></tr>
+        <tr><td class="n">11:14</td><td>jax-js 0.1.37 published: GPU memory 8.9 to 1.3 GB</td></tr>
+        <tr><td class="n">12:26</td><td>DCP job done: four supernovae, JAX's answer</td></tr>
+      </tbody>
+    </table>
+    <p>
+      That is 11 hours 22 minutes of wall clock, about 8 hours 40 minutes of it working, with one person directing.
+      Everything is in the <a href="https://github.com/dan-distributive/novamac-dcp" target="_blank" rel="noopener">repository</a>,
+      including the running case-study log and the parity ledger.
+    </p>
+
     <h2>How Claude was used</h2>
     <p>
       The whole onboarding, from reading the submission to the DCP job, took about a day of Claude Code sessions, with me
@@ -285,6 +306,8 @@ const results = await job.exec();</code></pre>
       Built on <a href="https://dcp.dev/" target="_blank" rel="noopener">DCP</a> by Distributive, with
       <a href="https://jax-js.com/" target="_blank" rel="noopener">jax-js</a> and JAX. novamac is by its authors; the
       configuration used here is our assumption of a production setup. Measurements from 7 December 2026.
+      Code: <a href="https://github.com/dan-distributive/novamac-dcp" target="_blank" rel="noopener">GitHub</a>.
+      Getting started with DCP jobs: <a href="https://docs.dcp.dev/tutorials/node/index.html#examples" target="_blank" rel="noopener">docs.dcp.dev</a>.
       Related: <a href="../jax-js-webgpu/">Fine-tuning an LLM in a web sandbox</a> &middot;
       <a href="../candiapl/">CanDIAPL use cases</a>.
     </footer>

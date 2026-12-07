@@ -4,7 +4,7 @@
  *          Workers fetch the pack (kernels + weights) and each object's state from a data server they can
  *          reach (--server); the scheduler sees only the work function, URLs and results.
  *          Environment (as dcp-sovereign-ai): DCP_GROUP=<attachKey>:<attachSecret>; DCP_API_KEY owns the job
- *          (Dan: the keychain item dcp-job-api-key); ~/.dcp/default.keystore pays.
+ *          (an API key); ~/.dcp/default.keystore pays.
  *          Usage: node dcp-host.js --server http://<host>:<port> --objects <id,id,...> [--out dir] [--segment]
  *          The server must serve <server>/pack/{kernels.json,weights.bin} and <server>/<id>/{state.json,state.bin}.
  * @author  Dan Desjardins, with Claude

@@ -179,7 +179,7 @@ Times are EST.
 
 ## 10. The first real DCP job (2026-12-07, afternoon)
 
-- Two AWS g4dn T4 workers joined our `meru` group (dcp-worker 8.0.1, one sandbox each); the first worker also served the
+- Two AWS g4dn T4 workers joined our own compute group (dcp-worker 8.0.1, one sandbox each); the first worker also served the
   pack and the supernovae's states on its private IP. Three more supernovae were prepared from setup-only captures
   (~110 s of Python each). Launched from the office Mac.
 - First launch failed in seconds: `accurate-math.js` read `process.env`, which a sandbox lacks. The rehearsal

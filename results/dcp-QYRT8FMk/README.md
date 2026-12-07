@@ -1,7 +1,7 @@
 # DCP job QYRT8FMknZTv1WZUHQP7fW (2026-12-07)
 
-novamac at 128 px (prod net, fast profile), 4 supernovae (pack-128s objects 0-3), one per slice, compute group
-meru, 2 AWS g4dn T4 workers (dcp-worker 8.0.1, one sandbox each), data served from the first worker's private IP.
+novamac at 128 px (prod net, fast profile), 4 supernovae (pack-128s objects 0-3), one per slice, our own compute
+group, 2 AWS g4dn T4 workers (dcp-worker 8.0.1, one sandbox each), data served from the first worker's private IP.
 Launched from the office Mac (`dcp-host.js --segment`), jax-js@0.1.37 bundle, accurate math on.
 
 | object | worker sandbox | load s | sample s | final log density (2 chains) |

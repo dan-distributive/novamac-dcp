@@ -233,6 +233,52 @@ text(s, x, y + 1.38, 2.72, 0.5, "Two workers, four slices over time (later slice
      color=BODY)
 order.append(s._element)
 
+# 3b. Onboarding timeline
+s = new_slide()
+header(s, "Onboarding", "From first prompt to a DCP job in 11 hours")
+# time axis 01:00 to 12:30 EST, 7 December 2026
+T0, T1, AX, AW = 1.0, 12.5, X0 + 0.1, W_FULL - 0.2
+
+
+def tx(h):
+    return AX + AW * (h - T0) / (T1 - T0)
+
+
+phases = [(1.07, 1.70, "Plan", GOLD_L), (1.70, 3.40, "Translate, port, replay", GOLD),
+          (3.40, 6.55, "pause", "E3E4E0"), (6.55, 7.80, "Production size", GOLD),
+          (7.80, 9.90, "Parity", GOLD), (9.90, 11.25, "Perf and memory", GOLD), (11.25, 12.43, "DCP job", GOLD)]
+for a, b, lab, col in phases:
+    bar(s, tx(a), 2.05, tx(b) - tx(a) - 0.03, 0.42, col)
+    text(s, tx(a) + 0.06, 2.12, tx(b) - tx(a) - 0.1, 0.3, lab, size=9.5, bold=True,
+         color=MUTED if lab == "pause" else ("FFFFFF" if col == GOLD else INK))
+for h in range(1, 13):
+    text(s, tx(h) - 0.3, 2.66, 0.6, 0.25, f"{h:02d}:00", size=8.5, color=MUTED, font="JetBrains Mono",
+         align=PP_ALIGN.CENTER)
+miles = [(1.07, "01:04", "First prompt: \"one looks like it uses jax\""),
+         (2.0, "02:00", "Diffusion model and gradient match JAX on WebGPU"),
+         (3.2, "03:12", "Whole sampler on jax-js matches Python (16 px)"),
+         (9.33, "09:20", "128 px end to end on a T4 matches Python"),
+         (9.88, "09:53", "Six seeds match Python, chain by chain"),
+         (11.23, "11:14", "jax-js 0.1.37: GPU memory 8.9 → 1.3 GB"),
+         (12.43, "12:26", "DCP job: 4 supernovae, JAX's answer")]
+for i, (h, t, lab) in enumerate(miles):
+    y = 3.0 + i * 0.37
+    m = s.shapes.add_shape(MSO_SHAPE.OVAL, Inches(tx(h) - 0.06), Inches(2.49), Inches(0.12), Inches(0.12))
+    m.fill.solid()
+    m.fill.fore_color.rgb = rgb(GOLD_D)
+    m.line.fill.background()
+    text(s, X0, y, 1.0, 0.3, t, size=11, bold=True, color=GOLD_D, font="JetBrains Mono")
+    text(s, X0 + 1.0, y, 5.5, 0.3, lab, size=11.5, color=INK)
+card(s, X0 + 7.1, 3.0, 4.46, 2.55)
+text(s, X0 + 7.34, 3.2, 4.0, 0.4, "11 h 22 min", size=24, bold=True, color=GOLD_D, font="JetBrains Mono")
+text(s, X0 + 7.34, 3.75, 4.0, 1.8, [
+    "wall clock, 7 December 2026, including a 2 h 40 min pause and one laptop crash: about 8 h 40 min of work",
+    "One person directing Claude Code; 31 commits by the first job; no kernel written by hand",
+], size=11.5, color=BODY, line=15.5, bullets=True)
+footnote(s, 5.85, "Times EST, from the session transcript and the repository's commits. Before the clock started: the "
+                  "CanDIAPL use-case inventory (22 November) and the submission (27 November).")
+order.append(s._element)
+
 # 4. Parity overview
 s = new_slide()
 header(s, "Parity", "The same answer as JAX, checked kernel by kernel")
@@ -424,7 +470,7 @@ steps = [("Client", "Records the setup to the step-size search (about 2 min of P
                     "posterior samples (2 MB)")]
 for i, (h, b) in enumerate(steps):
     card_block(s, X0 + i * 3.9, 3.85, 3.75, 1.75, h, b)
-footnote(s, 5.85, "Job QYRT8FMknZTv1WZUHQP7fW, 7 December 2026: compute group meru, two AWS g4dn T4 workers "
+footnote(s, 5.85, "Job QYRT8FMknZTv1WZUHQP7fW, 7 December 2026: our own compute group, two AWS g4dn T4 workers "
                   "(dcp-worker 8.0.1, one sandbox each), first slice to last result 4 min 19 s.")
 order.append(s._element)
 

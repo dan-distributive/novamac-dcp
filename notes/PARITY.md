@@ -109,6 +109,10 @@ So the bar is layered:
   (a frexp-based version that also fixes extreme exponents ran out of memory at 2.5 GB: jax-js inlines
   each elementwise expression into every consumer). Kept opt-in (EXACT_DIV=1). WebGPU: Metal's WGSL '/' is
   itself a reciprocal multiply, so no WGSL-level fix; Dawn's Metal math mode would have to change.
+- 2026-12-07. Claim: end to end at 128 px the port reproduces Python's run. Repro: T4, `node live.js
+  kernels/pack-128s webgpu --segment` (ACCURATE_MATH=1) after `node replay.js kernels/replay-128p-search`.
+  Result: replay 64/64 calls in order, 0 input mismatches; free run final log density [296251.0, 252638.0]
+  vs Python [296251.3, 252638.0] (1e-6 relative), same accept/re-noise decisions in the printed log.
 - Remaining local error in make_log_parts_lambda (wasm, forced, per equation): fft 2.2 eps, reduce_sum 1.9
   (summation order), conv 0.9, complex mul 0.7, pow 0.3, exp 0.2; every other equation bit-exact.
 - Open: XLA flushes subnormal results to zero (its exp has huge "errors" vs truth exactly there); the

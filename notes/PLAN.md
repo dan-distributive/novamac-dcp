@@ -1,5 +1,14 @@
 # novamac on DCP: proof-of-concept plan
 
+## Status (2026-12-07, evening)
+
+- M5 done: full 128 px run end to end on the T4 (jax-js WebGPU, accurate math, segmented), from the pack
+  to the final state: final log density js [296251.0, 252638.0] vs Python [296251.3, 252638.0]; 1:29 wall
+  (loop 79.8 s, of which ~39 s first-call compiles), peak RSS 4.0 GB; Python JAX CPU on the same host 54.8
+  min. 128 px replay check: 64 calls matched in order, 0 input mismatches (notes/replay-128p-check.txt).
+- jit-compile fast path (patches jit-reindex-identity, jit-broadcast-same-shape): loop 120.0 -> 79.8 s,
+  RSS 4.5 -> 4.0 GB, identical results (notes/live-128p-t4-webgpu-v1.log vs -fastjit.txt).
+
 ## Status (2026-12-07, 05:00)
 
 - M1-M3 done: 18/18 kernels pass parity on WebGPU (notes/parity-16-webgpu.txt).

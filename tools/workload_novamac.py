@@ -91,7 +91,8 @@ def _construct():
 
 
 def _sample():
-    _state["nm"].sample()
+    seed = os.environ.get("NOVAMAC_SAMPLE_SEED")  # the sampler's RNG (novamac default 42)
+    _state["nm"].sample(seed=None if seed is None else int(seed))
 
 
 def phases():

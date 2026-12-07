@@ -1,4 +1,4 @@
-// jax-js-dcp.js: @jax-js/jax 0.1.28 bundle with DCP patches: fast-immediate, tiled-matmul, batch-submit, batch-submit-end, batch-submit-release, shared-pass, bindgroup-cache, shared-pass-dispatch, shared-pass-flush, bindgroup-cache-fn, uniform-cache, uniform-cache-fn, eager-jit, jit-plan-zsb, jit-plan-malloc, jit-plan-exec, jit-plan-fn, jit-plan-call, pool-best-fit, pool-real-size, mem-counters, mem-counters-fn, fast-hash, simplify-cache, simplify-cache-fn, free-steps, jit-lookup, jit-drop-stop-gradient, jit-drop-stop-gradient-fn, split-free-views, split-free-views-fn, attn-routine-enum, attn-routine-prim, attn-shader, attn-shader-case, attn-bind, attn-trace-base, attn-trace-eval, attn-trace-jaxpr, attn-abstract, attn-jit, attn-impl, attn-jvp, attn-nn, attn-nn-gate, core-exports, wgsl-float-literal, wgsl-float-literal-f16, wgsl-float-literal-fn, jit-reindex-identity, jit-broadcast-same-shape
+// jax-js-dcp.js: @jax-js/jax 0.1.28 bundle with DCP patches: fast-immediate, tiled-matmul, batch-submit, batch-submit-end, batch-submit-release, shared-pass, bindgroup-cache, shared-pass-dispatch, shared-pass-flush, bindgroup-cache-fn, uniform-cache, uniform-cache-fn, eager-jit, jit-plan-zsb, jit-plan-malloc, jit-plan-exec, jit-plan-fn, jit-plan-call, pool-best-fit, pool-real-size, mem-counters, mem-counters-fn, fast-hash, simplify-cache, simplify-cache-fn, free-steps, jit-lookup, jit-drop-stop-gradient, jit-drop-stop-gradient-fn, split-free-views, split-free-views-fn, attn-routine-enum, attn-routine-prim, attn-shader, attn-shader-case, attn-bind, attn-trace-base, attn-trace-eval, attn-trace-jaxpr, attn-abstract, attn-jit, attn-impl, attn-jvp, attn-nn, attn-nn-gate, core-exports, wgsl-float-literal, wgsl-float-literal-f16, wgsl-float-literal-fn, jit-reindex-identity, jit-broadcast-same-shape, fft-twiddles, fft-twiddles-stage, fft-twiddles-radix, scatter-odometer, scatter-odometer-free, scatter-odometer-index
 var __realSetImmediate = globalThis.setImmediate;
 if (typeof __realSetImmediate === "function" && globalThis.__jaxFastImmediate === true) {
   let spinStart = 0, lastCall = 0;
@@ -3996,7 +3996,12 @@ function runScatter(type, [updates, ...indices2], [output], { op, shape: outputS
   const indexStrides = indexShapes.map(shapeStrides);
   const outputAxisToIndex = outputShape.map((_, d) => indexedAxes.indexOf(d));
   const freeUpdateDims = updateShape.map((_, i) => i).filter((i) => i < outDim || i >= outDim + indexRank);
+  const ucoord = new Array(updateShape.length).fill(0);
   for (let i = 0; i < updates.length; i++) {
+    if (i > 0) for (let d = updateShape.length - 1; d >= 0; d--) {
+      if (++ucoord[d] < updateShape[d]) break;
+      ucoord[d] = 0;
+    }
     let outputIndex = 0;
     let valid = true;
     let freeDim = 0;
@@ -4005,7 +4010,7 @@ function runScatter(type, [updates, ...indices2], [output], { op, shape: outputS
       let coord;
       if (indexInput === -1) {
         const updateDim = freeUpdateDims[freeDim++];
-        coord = Math.floor(i / updateStrides[updateDim]) % updateShape[updateDim];
+        coord = ucoord[updateDim];
       } else {
         const indexShape = indexShapes[indexInput];
         const firstUpdateDim = outDim + indexRank - indexShape.length;
@@ -4013,7 +4018,7 @@ function runScatter(type, [updates, ...indices2], [output], { op, shape: outputS
         for (let j = 0; j < indexShape.length; j++) {
           if (indexShape[j] === 1) continue;
           const updateDim = firstUpdateDim + j;
-          const updateCoord = Math.floor(i / updateStrides[updateDim]) % updateShape[updateDim];
+          const updateCoord = ucoord[updateDim];
           indexOffset += updateCoord * indexStrides[indexInput][j];
         }
         coord = indices2[indexInput][indexOffset];
@@ -4205,6 +4210,27 @@ function runFft(type, [real, imag], [outReal, outImag], { factors, inverse }) {
   }
   const scratchReal = new Array(Math.max(1, ...factors));
   const scratchImag = new Array(scratchReal.length);
+  const tw = [];
+  {
+    let prev = 1;
+    for (const radix of factors) {
+      const span = prev * radix;
+      const t1c = new Float64Array(radix * prev), t1s = new Float64Array(radix * prev);
+      for (let j = 0; j < prev; j++) for (let q = 0; q < radix; q++) {
+        const angle = angleScale * q * j / span;
+        t1c[j * radix + q] = Math.cos(angle);
+        t1s[j * radix + q] = Math.sin(angle);
+      }
+      const t2c = new Float64Array(radix * radix), t2s = new Float64Array(radix * radix);
+      for (let p = 0; p < radix; p++) for (let q = 0; q < radix; q++) {
+        const angle = angleScale * q * p / radix;
+        t2c[p * radix + q] = Math.cos(angle);
+        t2s[p * radix + q] = Math.sin(angle);
+      }
+      tw.push({ t1c, t1s, t2c, t2s });
+      prev = span;
+    }
+  }
   for (let offset = 0; offset < real.length; offset += n) {
     for (let index = 0; index < n; index++) {
       const source = offset + permutation2[index];
@@ -4217,11 +4243,11 @@ function runFft(type, [real, imag], [outReal, outImag], { factors, inverse }) {
       const span = prev * radix;
       const stageScale = inverse && stage === factors.length - 1 ? 1 / n : 1;
       for (let group = 0; group < n; group += span) for (let j = 0; j < prev; j++) {
+        const { t1c, t1s } = tw[stage];
         for (let q = 0; q < radix; q++) {
           const idx = offset + group + j + q * prev;
-          const angle = angleScale * q * j / span;
-          const c = Math.cos(angle);
-          const s = Math.sin(angle);
+          const c = t1c[j * radix + q];
+          const s = t1s[j * radix + q];
           const xr = outReal[idx];
           const xi = outImag[idx];
           scratchReal[q] = xr * c - xi * s;
@@ -4230,10 +4256,10 @@ function runFft(type, [real, imag], [outReal, outImag], { factors, inverse }) {
         for (let p = 0; p < radix; p++) {
           let sumReal = 0;
           let sumImag = 0;
+          const { t2c, t2s } = tw[stage];
           for (let q = 0; q < radix; q++) {
-            const angle = angleScale * q * p / radix;
-            const c = Math.cos(angle);
-            const s = Math.sin(angle);
+            const c = t2c[p * radix + q];
+            const s = t2s[p * radix + q];
             const xr = scratchReal[q];
             const xi = scratchImag[q];
             sumReal += xr * c - xi * s;

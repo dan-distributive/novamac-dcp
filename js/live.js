@@ -76,9 +76,37 @@ const DAWN = process.env.DAWN_NODE || '/Users/dandesjardins/DCP/dcp-mac-worker/b
   if (last)
     py = `  python ${Array.from(refArrays[`c${last.seq}_out_1`].data, (v) => v.toFixed(1)).join(' ')}`;
   console.log(`final log density per chain: js ${js.map((v) => v.toFixed(1)).join(' ')}${py}`);
+  // final positions against the last score call's position input (same shape), per chain: max |js - py| in units
+  // of that chain's position spread, so a trajectory that parted shows as O(1) and float noise as ~1e-6
+  let posCmp = null;
+  const fp = trace.final_positions;
+  if (last && fp)
+  {
+    const got = fp.data instanceof Function ? await fp.data() : (fp.data || fp);
+    const shape = fp.shape || [S.C, got.length / S.C];
+    const want = Array.from({ length: last.n_in }, (_, i) => refArrays[`c${last.seq}_in_${i}`])
+      .find((a) => a && a.shape && a.shape.join() === shape.join());
+    if (want)
+    {
+      const n = shape[1];
+      posCmp = Array.from({ length: shape[0] }, (_, c) =>
+      {
+        let lo = Infinity, hi = -Infinity, d = 0;
+        for (let j = 0; j < n; j++)
+        {
+          const w = want.data[c * n + j];
+          lo = Math.min(lo, w);
+          hi = Math.max(hi, w);
+          d = Math.max(d, Math.abs(got[c * n + j] - w));
+        }
+        return d / Math.max(hi - lo, 1e-30);
+      });
+      console.log(`final positions vs python, max |diff| / spread per chain: ${posCmp.map((v) => v.toExponential(1)).join(' ')}`);
+    }
+  }
   fs.writeFileSync(path.join(dir, `live-${device}.json`), JSON.stringify({
     device, wall, timing: K.timing, chunk_logdensity: trace.chunk_logdensity, step_size: trace.step_size,
-    probe_ratio: trace.probe_ratio, renoise_accept: trace.renoise_accept,
+    probe_ratio: trace.probe_ratio, renoise_accept: trace.renoise_accept, positions_vs_python: posCmp,
   }, null, 1));
 })().catch((e) =>
 {

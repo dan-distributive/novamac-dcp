@@ -1,0 +1,89 @@
+Unable to initialize backend 'tpu': INTERNAL: Failed to open libtpu.so: libtpu.so: cannot open shared object file: No such file or directory
+Unable to initialize backend 'proxy': The 'proxy' backend requires the address of an IFRT Proxy server. Set it via the JAX_BACKEND_TARGET environment variable or the jax_backend_target config option, e.g. JAX_BACKEND_TARGET=grpc://localhost:29000.
+An NVIDIA GPU may be present on this machine, but a CUDA-enabled jaxlib is not installed. Falling back to cpu.
+jax 0.12.1 devices [CpuDevice(id=0)]
+production-like prior: 6.89 M parameters
+Initializing model sky_batch_model
+Initializing model pixelated_batch_model
+Initializing model ps_batch_model_0
+fixtures: 68.0 s
+construct: 0.8 s
+matmul precision highest, backend cpu
+Initializing model sky_batch_model
+Initializing model pixelated_batch_model
+Initializing model ps_batch_model_0
+initial flux of source 0 from the matched difference images (template = raw stack resampled per epoch, PSF matched to 1.1 x the broadest epoch, point source + background fitted within 1 FWHM; non-positive epochs interpolated in mjd): [109.388 293.181  56.253] +- [1.603 1.619 1.638] on the 3 transient epochs
+build model: 0.9 s
+trace: 8 cutouts (5 templates), 1 point source(s)
+geometry: 8 cutouts of 128x128 data px at 0.2628 arcsec/px
+  PSF: 9x9 data px, rendered at 1x (9x9 px)
+  scene: 128x128 scene px at 0.2628 arcsec/px = 1.00x upsampling, footprint 128.0 data px (33.6 arcsec); scale = 0.6886 (ZP 27.5: 36.31 nJy/count, prior pixel 0.04 arcsec^2)
+  prior: trained on a 128x128 grid (pool 1), sigma in [0.01, 10]; one prior pixel = 0.200 arcsec vs the 0.2628 arcsec scene pixel (ratio 0.76: the prior sees structures that many times larger than it was trained on)
+  coverage: the convolution needs scene beyond the data by half the PSF on every side. This cutout + PSF = 137 data px = 137.0 scene px (scene has 128); the largest cutout this scene models fully is footprint - PSF = 119.0 data px and the 128-px cutout exceeds it by 9.0 px (outer ring sees PSF spill from outside the scene)
+schedule starts at t=0.667 (sigma=1; sigma range [0.01, 10])
+prior energy offset calibration: 6.3 s
+prior energy offset per pixel: 51 at sigma=0.01 ... 0.008882 at sigma=10 (x16384 pixels; subtracted inside the prior's sum so the logged log prior is relative to a typical noised scene)
+Jacobian diagonals: geometry (analytic, includes compile): 1.4 s
+mean correction: the likelihood renders the scene at x - v_t/2 (v_{t_start}/2 = 0.25 in log I)
+Tweedie: likelihood evaluated at x + sigma_t^2 * prior score on the scene for t > 0 (plain at t = 0); broadening uses sigma^2 s^2 / (sigma^2 + s^2) with s = 1; scalar denoiser Jacobian s_a^2 / (sigma_t^2 + s_a^2) in the force, s_a = 1 (factor 0.5 at t_start)
+initial scene drizzled from 5 templates on the scene grid (5 subpixels per scene pixel): coverage 5 images at most, 1% of the scene (the PSF margin) outside every image; per-image border sky median 0.359 (range [0.352, 0.375]) subtracted
+soft threshold at 3 x the init's own noise (2.03 data units/arcsec^2 = 2.94 nJy/prior px): 98% of the covered pixels start on the sky pedestal
+128 uncovered pixels filled by Gaussian relaxation (sigma 4 scene px, 3 iterations): their median is 0.0854 data units/arcsec^2, the covered edge's median -0.00902
+initial scene through the prior's transform (softening 10 nJy/prior px, training sky floor 0, pedestal 0: zero flux lands at 6.93 nJy/prior px, log I 1.94): 7383 of 16384 pixels were negative; log I now in [1.93, 3.81]
+16451 parameters: 16384 scene pixels
+  scene_scale     1 coords, released at t <= inf (sigma 10)
+  sky             8 coords, released at t <= 0.6 (sigma 0.631)
+  alignment      16 coords, released at t <= 0.6 (sigma 0.631)
+  ps_flux         8 coords, released at t <= 0.6 (sigma 0.631) if the curvature criterion holds, by t <= 0.5 regardless
+  ps_center       2 coords, released at t <= 0.5 (sigma 0.316)
+  psf            32 coords, released at t <= 0.4 (sigma 0.158)
+Jacobian diagonals (analytic, includes compile): 0.1 s
+diag(JJ^T): median 0.0126, max 0.533; extra/data variance at the start: median 0.0327, max 1.38
+Gauss-Newton mass matrix (includes compile): 5.4 s
+linear Gibbs refresh once per chunk on 8 sky levels + 3 point source fluxes (released coordinates only)
+5 coordinates are constrained by neither the likelihood nor a proper prior and stay frozen
+scene curvature (analytic Gauss-Newton in log I): max 16.5, median 0.391 vs prior precision 1e+04
+inv_mass0 (t=0 variance estimate): scene median 0.0001 (prior sigma_min^2 = 0.0001); mass at the start adds 0.5 * sigma^2 = 0.5 on the scene
+  scene_scale median inv_mass0 1.56e-05, prior-width variance 4
+  sky         median inv_mass0 0.0032, prior-width variance 1.53e-05
+  alignment   median inv_mass0 0.00344, prior-width variance 0.0691
+  ps_flux     median inv_mass0 1, prior-width variance 1
+  ps_center   median inv_mass0 2.06e-06, prior-width variance 0.04
+  psf         median inv_mass0 0.0001, prior-width variance 0.00025
+  t=0.667: log likelihood -89496.8, log prior 136.137
+  t=0: log likelihood -93949.1, log prior 3130.77
+log density at x0 (includes compile): 4.0 s
+scene start = initial scene + N(0, 1^2) in log I per chain
+point source position walled to +-0.6 arcsec of the input position (reflecting)
+re-noise proposal on the scene every 16 steps until the hold (proposal width^2 = sigma_t^2 + the Tweedie residual variance)
+scene_scale is free from the start (t_earliest inf >= t_start 0.667)
+initial step size search (includes compile): 317.0 s
+chain 0 after the first trial step at t=0.667: log likelihood -103904, log prior 17.3858
+initial step sizes [0.8  0.25], non-scene [1.6 3.2]
+schedule: 16 warmup + 32 anneal + 32 hold = 80 steps in 10 chunks
+step 8/80 t=0.667 [warmup] 211.9 s | acc [0.000e+00 4.549e-22] | eps [0.08  0.025] | pred rms [0. 0.] | logp [-117818.47 -119904.36] | div 15 | scene score lik/prior [ 83.    123.737] | nuis acc [0. 0.] eps [0.16 0.32]
+  WARNING: chain 0 looks stuck (acceptance 0.000)
+  WARNING: chain 1 looks stuck (acceptance 0.000)
+re-noise proposal at step 16 (t=0.667): accepted [0 0], log alpha [-117801.  -46682.] = likelihood [-117747.  -46638.] + prior [84. 19.] + proposal ratio [-139.  -62.]
+step 16/80 t=0.667 [warmup] 190.5 s | acc [1.   0.75] | eps [0.144 0.045] | pred rms [0. 0.] | logp [-80632.266 -71663.36 ] | div 0 | scene score lik/prior [10.022  9.467] | nuis acc [1. 1.] eps [0.288 0.576]
+released sky at step 16 (t=0.646, latest time reached): curvature variance median 0.00329 vs prior-width 1.53e-05 (ratio 216), 0 coords unconstrained, 25.8 s; non-scene step size x0.9 -> [0.259 0.518]
+released alignment at step 16 (t=0.646, criterion met): curvature variance median 0.00013 vs prior-width 0.0691 (ratio 0.00188), 0 coords unconstrained, 28.4 s; non-scene step size x0.9 -> [0.233 0.467]
+released ps_flux at step 16 (t=0.646, criterion met): curvature variance median 0.000603 vs prior-width 1 (ratio 0.000603), 5 coords unconstrained, 24.5 s; non-scene step size x0.9 -> [0.21 0.42]
+released ps_center at step 16 (t=0.646, criterion met): curvature variance median 3.95e-06 vs prior-width 0.04 (ratio 9.89e-05), 0 coords unconstrained, 28.9 s; non-scene step size x0.9 -> [0.189 0.378]
+mass matrix and Jacobian diagonal refreshed at step 16 (t=0.646) from the chains' median squared denoised scene: scene curvature max 16.5 -> 303 (prior precision 1e+04), scene inv_mass0 median 0.0001 -> 0.0001, min 9.71e-05; diag(JJ^T) median 0.0126 -> 0.027, max 0.533 -> 7.24
+step 24/80 t=0.500 [anneal] 411.8 s | acc [1.    0.928] | eps [0.202 0.063] | pred rms [0.01  0.008] | logp [-70548.84 -67938.14] | div 0 | scene score lik/prior [5.363 4.243] | nuis acc [0.88  0.503] eps [0.34  0.038] | gibbs acc [1. 1.]
+released psf at step 24 (t=0.479, latest time reached): curvature variance median 0.000102 vs prior-width 0.00025 (ratio 0.406), 0 coords unconstrained, 36.8 s; non-scene step size x0.9 -> [0.306 0.034]
+re-noise proposal at step 32 (t=0.333): accepted [0 1], log alpha [-48.  30.] = likelihood [-98. -14.] + prior [579. 564.] + proposal ratio [-529. -520.]
+step 32/80 t=0.333 [anneal] 356.0 s | acc [0.355 0.617] | eps [0.101 0.063] | pred rms [0.004 0.004] | logp [-64886.664 -65681.85 ] | div 0 | scene score lik/prior [0.781 0.968] | nuis acc [0.125 0.877] eps [0.031 0.061] | gibbs acc [1. 1.]
+step 40/80 t=0.167 [anneal] 356.9 s | acc [0.833 0.857] | eps [0.141 0.088] | pred rms [0.003 0.002] | logp [-43596.9 -41785.7] | div 0 | scene score lik/prior [0.103 0.121] | nuis acc [0.746 0.408] eps [0.055 0.006] | gibbs acc [1. 1.]
+step 48/80 t=0.000 [anneal] 366.1 s | acc [0.98  0.916] | eps [0.198 0.123] | pred rms [0.002 0.002] | logp [208182.27 216103.53] | div 0 | scene score lik/prior [0.012 0.014] | nuis acc [0.5   0.644] eps [0.006 0.006] | gibbs acc [1. 1.]
+hold starts: step size x0.8 -> [0.158 0.099], non-scene [0.004 0.005]
+step 56/80 t=0.000 [hold] 184.1 s | acc [1. 1.] | eps [0.221 0.138] | pred rms [0. 0.] | logp [227814.   223156.55] | div 0 | scene score lik/prior [0.013 0.014] | nuis acc [0.871 0.993] eps [0.008 0.009] | gibbs acc [1. 1.]
+step sizes settled on the median of those that reached the target over the last 2 chunks: x[0.86 0.86] of the adapted value, non-scene x[0.78 0.78]
+step sizes frozen at step 64: [0.19  0.119], non-scene [0.006 0.007]; no more adaptation or restarts, the states saved from here on are the posterior draws
+step 64/80 t=0.000 [hold] 178.4 s | acc [1. 1.] | eps [0.19  0.119] | pred rms [0. 0.] | logp [260082.19 235663.22] | div 0 | scene score lik/prior [0.016 0.015] | nuis acc [0.873 0.999] eps [0.006 0.007] | gibbs acc [1. 1.]
+step 72/80 t=0.000 [hold] 179.9 s | acc [1. 1.] | eps [0.19  0.119] | pred rms [0. 0.] | logp [279265.44 244445.81] | div 0 | scene score lik/prior [0.018 0.015] | nuis acc [0.621 0.997] eps [0.006 0.007] | gibbs acc [1. 1.]
+step 80/80 t=0.000 [hold] 183.0 s | acc [1. 1.] | eps [0.19  0.119] | pred rms [0. 0.] | logp [296252.88 252640.45] | div 0 | scene score lik/prior [0.019 0.016] | nuis acc [0.998 0.894] eps [0.006 0.007] | gibbs acc [1. 1.]
+finished trace; total 52.9 min
+sample: 3190.2 s
+total: 3259.0 s

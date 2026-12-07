@@ -168,7 +168,7 @@ Times are EST.
   same kernel: 11,280 wasm compiles for 744 kernels. And the single-threaded path instantiated the wasm
   module on every dispatch (48,885 instances). Fixing both: 14% faster at 16 px.
 - wasm FFT and scatter recomputed twiddles and coordinates per element: tables and an odometer, 5-9%.
-- Result at 128 px, T4: Python/JAX on the CPU 54.8 min; jax-js on the T4's GPU 1 min 29 s end to end.
+- Result at 128 px, T4: Python/JAX on the CPU 54.3 min; jax-js on the T4's GPU 1 min 29 s end to end.
 - Memory at 16 px is mostly transient JS heap during compile (~500 MB for one large kernel, 26 MB live
   after); the wasm heap itself is 147 MB with no fragmentation. Dropping each fused expression after its
   last use: chunk runner peak RSS 845 -> 548 MB.

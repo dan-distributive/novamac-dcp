@@ -370,7 +370,7 @@ order.append(s._element)
 # 6. Performance
 s = new_slide()
 header(s, "Performance", "3× faster than JAX on the same GPU")
-rows = [("JAX on 8 CPU cores", 54.8, "54.8 min", SILVER),
+rows = [("JAX on 8 CPU cores", 54.3, "54.3 min", SILVER),
         ("JAX on the T4 GPU (CUDA)", 6.1, "6.1 min", SILVER),
         ("jax-js on DCP, fresh worker", 117.1 / 60, "2.0 min", GOLD),
         ("jax-js on DCP, warm worker", 62.3 / 60, "1.0 min", GOLD)]

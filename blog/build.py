@@ -11,7 +11,7 @@ import sys
 STYLE, ICON, OUT = (open(sys.argv[1]).read(), open(sys.argv[2]).read(), sys.argv[3])
 
 # measured 2026-12-07 on one AWS g4dn T4 machine, one supernova at 128 px, end to end with compiling
-TIMES = [("JAX on 8 CPU cores", 54.8 * 60, "54.8 min", "ref"),
+TIMES = [("JAX on 8 CPU cores", 54.3 * 60, "54.3 min", "ref"),
          ("JAX on the T4 GPU (CUDA)", 365.6, "6.1 min", "ref"),
          ("jax-js on DCP, fresh worker", 117.1, "1.95 min", "series"),
          ("jax-js on DCP, warm worker", 62.3, "1.04 min", "series")]

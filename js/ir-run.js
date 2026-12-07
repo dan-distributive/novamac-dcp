@@ -643,6 +643,9 @@ function makeInterpreter(jax, blob)
           const [c, r] = x instanceof Pair ? [x, y] : [y, x];
           return [new Pair(np.multiply(c.re, r.ref), np.multiply(c.im, r))];
         }
+        const fused = RULES.__cmul?.(x, y);        // accurate-math: XLA's FMA order, on wasm
+        if (fused)
+          return [new Pair(fused.re, fused.im)];
         return [new Pair(np.subtract(np.multiply(x.re.ref, y.re.ref), np.multiply(x.im.ref, y.im.ref)),
           np.add(np.multiply(x.re, y.im), np.multiply(x.im, y.re)))];
       }

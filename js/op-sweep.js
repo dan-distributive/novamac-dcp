@@ -5,7 +5,7 @@
  *          results and both against the float64 truth (rounded to float32). An op whose jax-js error
  *          against the truth is well above XLA's is a parity bug to fix; equal errors that merely differ
  *          are the noise floor (notes/PARITY.md).
- *          Usage: node op-sweep.js <sweep dir> [cpu|wasm|webgpu]
+ *          Usage: [OPS=pow,exp] node op-sweep.js <sweep dir> [cpu|wasm|webgpu]
  * @author  Dan Desjardins, with Claude
  * @date    2026-12-07
  */
@@ -57,7 +57,8 @@ function stats(d)
   const { ops } = JSON.parse(fs.readFileSync(path.join(dir, 'ops.json')));
   const report = {};
   console.log(`jax-js ${device} vs XLA float32, both vs float64 truth (float32 ULPs)`);
-  for (const op of ops)
+  const only = process.env.OPS ? process.env.OPS.split(',') : null;    // OPS=pow,exp: a subset
+  for (const op of ops.filter((o) => !only || only.includes(o)))
   {
     const ins = Object.keys(A).filter((k) => k.startsWith(`${op}_in_`)).sort().map((k) => A[k]);
     const xla = A[`${op}_xla`].data, truth = A[`${op}_f64`].data;
@@ -76,7 +77,7 @@ function stats(d)
     const fm = (s) => `${(100 * s.exact).toFixed(1).padStart(5)}% exact, p99 ${s.p99}, p99.9 ${s.p999}, max ${s.max}`;
     console.log(`${op.padEnd(9)} vs XLA ${fm(a)}\n          js vs truth ${fm(b)}\n          XLA vs truth ${fm(c)}`);
   }
-  fs.writeFileSync(path.join(dir, `op-sweep-${device}${process.env.ACCURATE_MATH === '1' ? '-accurate' : ''}.json`), JSON.stringify(report, null, 1));
+  fs.writeFileSync(path.join(dir, `op-sweep-${device}${process.env.ACCURATE_MATH === '1' ? '-accurate' : ''}${only ? '-' + only.join('-') : ''}.json`), JSON.stringify(report, null, 1));
 })().catch((e) =>
 {
   console.error('op-sweep FAILED:', e.stack);

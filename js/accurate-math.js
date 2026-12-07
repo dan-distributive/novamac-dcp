@@ -18,6 +18,8 @@ const PIO4_CHUNKS = [[3217, -12], [-36, -24], [-5597, -36], [-3734, -48], [-5084
 function makeMath(jax)
 {
   const np = jax.numpy, core = jax.core;
+  // a jit tracer has no device: fall back to the default device, where the traced kernel will run
+  const isGpu = (v) => (typeof v.device === 'string' ? v.device : jax.defaultDevice()) === 'webgpu';
   // every op consumes its inputs (jax-js move semantics): r(x) hands out an extra reference
   const r = (x) => x.ref;
   const c = (v) => np.array(Math.fround(v), { dtype: 'float32' });
@@ -35,6 +37,15 @@ function makeMath(jax)
   const pow2 = (k) => core.bitcast(np.bitwiseLeftShift(np.add(core.cast(k, 'int32'), np.array(127, { dtype: 'int32' })),
     np.array(23, { dtype: 'int32' })), 'float32');
 
+  /** XLA CPU runs with denormals flushed (FTZ and DAZ: x * x -> 0, log(1e-40) -> -inf, measured on jax 0.12.1):
+   *  ftz zeroes subnormal results (keeping the sign), applied where the port's ops produce or read them.
+   *  Off with globalThis.__novamacFtz = false. */
+  const FLT_MIN = 1.1754943508222875e-38;
+  const ftzOn = () => globalThis.__novamacFtz !== false;
+  const ftz = (v) => (ftzOn() ? np.where(np.less(np.abs(r(v)), c(FLT_MIN)), mul(r(v), c(0)), v) : v);
+  /** float64 pow on wasm (XLA-exact); off with globalThis.__novamacPow64 = false */
+  const process64 = () => globalThis.__novamacPow64 !== false;
+
   /** Cephes expf: |rel err| < 1.2 ULP over [-87.3, 88.7]; inf above, 0 (via subnormal scaling) below */
   function exp(x)
   {
@@ -49,12 +60,13 @@ function makeMath(jax)
     const y = mul(mul(p, pow2(r(k1))), pow2(sub(k, k1)));
     const big = np.greater(r(x), c(88.72283935546875));
     const res = np.where(big, c(Infinity), y);
-    return np.where(np.isnan(r(x)), x, res);
+    return ftz(np.where(np.isnan(r(x)), x, res));
   }
 
   /** Cephes logf: |rel err| < 1 ULP; subnormals pre-scaled; 0 -> -inf, negative -> NaN, inf -> inf */
   function log(x)
   {
+    x = ftz(x);
     const tiny = np.less(r(x), c(1.17549435e-38));
     const xs = np.where(r(tiny), mul(r(x), c(16777216)), r(x));        // 2^24
     const bits = core.bitcast(xs, 'int32');
@@ -90,7 +102,7 @@ function makeMath(jax)
   }
 
   /** 1 / (1 + e^-x), with the accurate exp */
-  const logistic = (x) => np.divide(c(1), add(c(1), exp(np.negative(x))));
+  const logistic = (x) => ftz(np.divide(c(1), add(c(1), exp(np.negative(x)))));
 
   /** Cephes tanhf: polynomial below 0.625, 1 - 2 / (e^2|x| + 1) above */
   function tanh(x)
@@ -217,6 +229,9 @@ function makeMath(jax)
    *  so only y * log2(m), |log2 m| <= 0.5, carries rounding. Negative x: integer y only (sign by parity). */
   function pow(x, y)
   {
+    x = ftz(x);
+    if (!isGpu(x) && process64())
+      return ftz(powSpecials(x, y, pow64(np.abs(r(x)), r(y))));
     const ax = np.abs(r(x));
     const { m, e } = frexpSym(r(ax));
     const l2m = mul(log(m), c(1.4426950408889634));
@@ -260,8 +275,14 @@ function makeMath(jax)
     const p = mul(mul(e2, pow2(np.clip(r(n1), -126, 127))),
       pow2(np.clip(sub(r(n), n1), -126, 127)));
     const big = np.greater(r(n), c(255)), small = np.less(n, c(-300));
-    let res = np.where(big, c(Infinity), np.where(small, c(0), p));
-    // specials, in IEEE pow order
+    ax.dispose?.();
+    return ftz(powSpecials(x, y, np.where(big, c(Infinity), np.where(small, c(0), p))));
+  }
+
+  /** IEEE pow specials and the sign for negative x, around res = |x|^y computed for finite positive x */
+  function powSpecials(x, y, res)
+  {
+    const ax = np.abs(r(x));
     const yInt = np.equal(np.floor(r(y)), r(y));
     const yOdd = np.logicalAnd(r(yInt), np.equal(np.subtract(r(y), mul(np.floor(mul(r(y), c(0.5))), c(2))), c(1)));
     const xNeg = np.less(r(x), c(0));
@@ -273,9 +294,45 @@ function makeMath(jax)
     const xInf = np.equal(r(ax), c(Infinity));
     res = np.where(xInf, np.where(np.less(r(y), c(0)), c(0), c(Infinity)), res);   // sign of -inf^odd: rare, not used
     res = np.where(np.isnan(r(x)), r(x), np.where(np.isnan(r(y)), r(y), res));
-    ax.dispose?.();
     xNeg.dispose?.();
+    ax.dispose?.();
     return np.where(np.logicalOr(np.equal(y, c(0)), np.equal(x, c(1))), c(1), res);
+  }
+
+  /** x^y correctly rounded (bar rare ties), as libm powf under XLA: wasm only, in float64. x = m * 2^e
+   *  exactly (frexpSym), log(m) by the atanh series (|s| < 0.172, 10 terms: 2^-55), t = y * log2 x, then
+   *  2^t = 2^n * e^(f ln2) by Taylor (14 terms) and one final rounding to float32. Positive x only: the
+   *  caller applies the IEEE specials and the sign. */
+  function pow64(ax, y)
+  {
+    const f64 = 'float64';
+    const d = (v) => np.array(v, { dtype: f64 });
+    const { m, e } = frexpSym(ax);
+    const md = core.cast(m, f64);
+    const s = np.divide(sub(r(md), d(1)), add(md, d(1)));
+    const s2 = mul(r(s), r(s));
+    let acc = d(1 / 19);
+    for (let k = 17; k >= 1; k -= 2)
+      acc = add(mul(acc, r(s2)), d(1 / k));
+    s2.dispose?.();
+    const lnm = mul(mul(acc, s), d(2));
+    const L = add(core.cast(e, f64), mul(lnm, d(Math.LOG2E)));
+    const t = np.clip(mul(core.cast(y, f64), L), -400, 400);
+    const n = np.round(r(t));
+    const g = mul(sub(t, r(n)), d(Math.LN2));
+    let p = d(1 / 87178291200);                                       // 1/14!
+    let fact = 87178291200;
+    for (let k = 14; k >= 1; k--)
+    {
+      fact /= k;
+      p = add(mul(p, r(g)), d(1 / fact));
+    }
+    g.dispose?.();
+    // 2^n exactly, in two float32 powers of two (n clipped: beyond, the float32 result is 0 or inf anyway)
+    const nf = np.clip(core.cast(n, 'float32'), -160, 130);
+    const n1 = np.floor(mul(r(nf), c(0.5)));
+    const scale = mul(core.cast(pow2(sub(nf, r(n1))), f64), core.cast(pow2(n1), f64));
+    return core.cast(mul(p, scale), 'float32');
   }
 
   /** Correctly rounded a / b, as XLA divides (jax-js computes a * (1/b): off by 1 ULP on ~25% of inputs).
@@ -286,7 +343,7 @@ function makeMath(jax)
   function div(a, b)
   {
     const q0 = np.multiply(r(a), core.reciprocal(r(b)));
-    if (!core.idiv || q0.device === 'webgpu')
+    if (!core.idiv || isGpu(q0))
     {
       a.dispose?.();
       b.dispose?.();
@@ -336,6 +393,60 @@ function install(RULES, jax)
     for (let w = 4; w >= 1; w /= 2)
       acc = np.add(half(acc.ref, 0, w), half(acc, w, 2 * w));
     return [core.reshape(acc, x.shape.slice(0, -1))];
+  };
+  // XLA CPU fuses multiply-adds (FMA). Emulated on wasm in float64: x * y is exact there (48 bits), so
+  // fma(x, y, z) = float32(x * y + z) up to a rare double rounding. WebGPU has no float64: plain ops stay.
+  const core = jax.core, np = jax.numpy;
+  const f64 = (v) => core.cast(v, 'float64');
+  const fma = (x, y, z) => core.cast(np.add(np.multiply(f64(x), f64(y)), f64(z)), 'float32');
+  const on64 = (v) => (typeof v.device === 'string' ? v.device : jax.defaultDevice()) !== 'webgpu';
+  // complex multiply, (a + bi)(c + di): re = fma(-b, d, ac), im = fma(a, d, bc) (100% of XLA's on the
+  // make_log_parts_lambda fft products)
+  RULES.__cmul = (x, y) =>
+  {
+    if (!on64(x.re) || globalThis.__novamacCmul === false)
+      return null;
+    const [a, b, cc, d] = [x.re, x.im, y.re, y.im];
+    const re = fma(np.negative(b.ref), d.ref, np.multiply(a.ref, cc.ref));
+    return { re, im: fma(a, d, np.multiply(b, cc)) };
+  };
+  // conv with one input and one output feature, as XLA CPU computes it on Apple silicon (NEON): the window's
+  // taps in row-major order go round-robin into 4 FMA lanes, the lanes are added pairwise ((0 + 1) + (2 + 3)),
+  // then the leftover taps are FMA'd in order. Bit-exact on the 3 novamac convs (3x3, stride 2); other
+  // shapes and x86 untested, so other convs keep jax-js's own order.
+  const conv0 = RULES.conv_general_dilated;
+  RULES.conv_general_dilated = ([x, w], p) =>
+  {
+    const ident = (a) => a.every((v, i) => v === i);
+    const dn = p.dimension_numbers;
+    const plain = x.ndim === 4 && w.ndim === 4 && x.shape[1] === 1 && w.shape[0] === 1 && w.shape[1] === 1 &&
+      p.feature_group_count === 1 && (p.batch_group_count ?? 1) === 1 && x.dtype === 'float32' &&
+      p.padding.every(([lo, hi]) => lo === 0 && hi === 0) && p.lhs_dilation.every((v) => v === 1) &&
+      p.rhs_dilation.every((v) => v === 1) && ident(dn.lhs_spec) && ident(dn.rhs_spec) && ident(dn.out_spec);
+    if (!plain || !on64(x) || globalThis.__novamacConvOrder === false)
+      return conv0([x, w], p);
+    const [N, , H, W] = x.shape, [, , KH, KW] = w.shape, [sh, sw] = p.window_strides;
+    const Ho = Math.floor((H - KH) / sh) + 1, Wo = Math.floor((W - KW) / sw) + 1;
+    const tap = (kh, kw) => core.reshape(RULES.slice([x.ref], { start_indices: [0, 0, kh, kw],
+      limit_indices: [N, 1, kh + sh * (Ho - 1) + 1, kw + sw * (Wo - 1) + 1], strides: [1, 1, sh, sw] })[0], [N, 1, Ho, Wo]);
+    const wt = (kh, kw) => core.reshape(core.shrink(w.ref, [[0, 1], [0, 1], [kh, kh + 1], [kw, kw + 1]]), [1, 1, 1, 1]);
+    const taps = [];
+    for (let kh = 0; kh < KH; kh++)
+      for (let kw = 0; kw < KW; kw++)
+        taps.push([kh, kw]);
+    const nv = taps.length - (taps.length % 4);
+    const lanes = [null, null, null, null];
+    taps.slice(0, nv).forEach(([kh, kw], k) =>
+    {
+      const l = k % 4;
+      lanes[l] = lanes[l] === null ? np.multiply(tap(kh, kw), wt(kh, kw)) : fma(tap(kh, kw), wt(kh, kw), lanes[l]);
+    });
+    let acc = nv ? np.add(np.add(lanes[0], lanes[1]), np.add(lanes[2], lanes[3])) : null;
+    for (const [kh, kw] of taps.slice(nv))
+      acc = acc === null ? np.multiply(tap(kh, kw), wt(kh, kw)) : fma(tap(kh, kw), wt(kh, kw), acc);
+    x.dispose?.();
+    w.dispose?.();
+    return [acc];
   };
   // opt-in: exact per op, but no gain in the log likelihood (fft/reduce order dominate) for +55% memory
   const div0 = RULES.div;

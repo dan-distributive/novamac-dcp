@@ -1,4 +1,4 @@
-// jax-js-dcp.js: @jax-js/jax 0.1.28 bundle with DCP patches: fast-immediate, tiled-matmul, batch-submit, batch-submit-end, batch-submit-release, shared-pass, bindgroup-cache, shared-pass-dispatch, shared-pass-flush, bindgroup-cache-fn, uniform-cache, uniform-cache-fn, eager-jit, jit-plan-zsb, jit-plan-malloc, jit-plan-exec, jit-plan-fn, jit-plan-call, pool-best-fit, pool-real-size, mem-counters, mem-counters-fn, fast-hash, simplify-cache, simplify-cache-fn, free-steps, jit-lookup, jit-drop-stop-gradient, jit-drop-stop-gradient-fn, split-free-views, split-free-views-fn, attn-routine-enum, attn-routine-prim, attn-shader, attn-shader-case, attn-bind, attn-trace-base, attn-trace-eval, attn-trace-jaxpr, attn-abstract, attn-jit, attn-impl, attn-jvp, attn-nn, attn-nn-gate, core-exports, wgsl-float-literal, wgsl-float-literal-f16, wgsl-float-literal-fn, jit-reindex-identity, jit-broadcast-same-shape, fft-twiddles, fft-twiddles-stage, fft-twiddles-radix, scatter-odometer, scatter-odometer-free, scatter-odometer-index, async-cache-inflight, wasm-instance-cache
+// jax-js-dcp.js: @jax-js/jax 0.1.28 bundle with DCP patches: fast-immediate, tiled-matmul, batch-submit, batch-submit-end, batch-submit-release, shared-pass, bindgroup-cache, shared-pass-dispatch, shared-pass-flush, bindgroup-cache-fn, uniform-cache, uniform-cache-fn, eager-jit, jit-plan-zsb, jit-plan-malloc, jit-plan-exec, jit-plan-fn, jit-plan-call, pool-best-fit, pool-real-size, mem-counters, mem-counters-fn, fast-hash, simplify-cache, simplify-cache-fn, free-steps, jit-lookup, jit-drop-stop-gradient, jit-drop-stop-gradient-fn, split-free-views, split-free-views-fn, attn-routine-enum, attn-routine-prim, attn-shader, attn-shader-case, attn-bind, attn-trace-base, attn-trace-eval, attn-trace-jaxpr, attn-abstract, attn-jit, attn-impl, attn-jvp, attn-nn, attn-nn-gate, core-exports, wgsl-float-literal, wgsl-float-literal-f16, wgsl-float-literal-fn, jit-reindex-identity, jit-broadcast-same-shape, fft-twiddles, fft-twiddles-stage, fft-twiddles-radix, scatter-odometer, scatter-odometer-free, scatter-odometer-index, async-cache-inflight, wasm-instance-cache, jit-ctx-liveness
 var __realSetImmediate = globalThis.setImmediate;
 if (typeof __realSetImmediate === "function" && globalThis.__jaxFastImmediate === true) {
   let spinStart = 0, lastCall = 0;
@@ -11478,7 +11478,15 @@ function jitCompile(backend, jaxpr) {
       arg: i
     });
   }
+  const dcpDieAt = new Map();
+  {
+    const last = new Map();
+    jaxpr.eqns.forEach((e, i) => { for (const x of e.inputs) if (x instanceof Var) last.set(x, i); });
+    for (const o of jaxpr.outs) if (o instanceof Var) last.set(o, Infinity);
+    for (const [v, i] of last) if (i !== Infinity) { const l = dcpDieAt.get(i); if (l) l.push(v); else dcpDieAt.set(i, [v]); }
+  }
   for (let i = 0; i < jaxpr.eqns.length; i++) {
+    for (const v of dcpDieAt.get(i - 1) ?? []) ctx.delete(v);
     const eqn = jaxpr.eqns[i];
     if (routinePrimitives.has(eqn.primitive)) {
       const routine = new Routine(routinePrimitives.get(eqn.primitive), {

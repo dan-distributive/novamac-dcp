@@ -46,15 +46,34 @@ function makeMath(jax)
   /** float64 pow on wasm (XLA-exact); off with globalThis.__novamacPow64 = false */
   const process64 = () => globalThis.__novamacPow64 !== false;
 
+  const f64c = (v) => core.cast(v, 'float64');
+  const fma64 = (a, b, z) => core.cast(add(mul(f64c(a), f64c(b)), f64c(z)), 'float32');
+  // exp with x86 XLA's contraction: wasm only (float64 FMA), and only when the reference is x86
+  const fmaExp = (x) => !isGpu(x) && globalThis.__novamacExpFma !== false &&
+    (globalThis.__novamacXlaCpu || (typeof process !== 'undefined' && process.env && process.env.XLA_CPU) || 'x86') === 'x86';
   /** Cephes expf: |rel err| < 1.2 ULP over [-87.3, 88.7]; inf above, 0 (via subnormal scaling) below */
   function exp(x)
   {
     const xc = np.clip(r(x), -103.5, 88.75);
     const k = np.round(mul(r(xc), c(1.44269504088896341)));
-    const z = sub(sub(xc, mul(r(k), c(0.693359375))), mul(r(k), c(-2.12194440e-4)));
-    const zz = mul(r(z), r(z));
-    const p = add(add(mul(horner(r(z), [1.9875691500E-4, 1.3981999507E-3, 8.3334519073E-3, 4.1665795894E-2,
-      1.6666665459E-1, 5.0000001201E-1]), zz), z), c(1));
+    const P = [1.9875691500E-4, 1.3981999507E-3, 8.3334519073E-3, 4.1665795894E-2, 1.6666665459E-1, 5.0000001201E-1];
+    let p;
+    if (fmaExp(x))
+    {
+      // x86 XLA contracts this polynomial (fp-contract=fast): 99.99% of jnp.exp on a Xeon 8259CL vs 98.95% plain
+      const nk = np.negative(r(k));
+      const z = fma64(r(nk), c(-2.12194440e-4), fma64(nk, c(0.693359375), xc));
+      let h = c(P[0]);
+      for (let i = 1; i < P.length; i++)
+        h = fma64(h, r(z), c(P[i]));
+      p = add(fma64(h, mul(r(z), r(z)), z), c(1));
+    }
+    else
+    {
+      const z = sub(sub(xc, mul(r(k), c(0.693359375))), mul(r(k), c(-2.12194440e-4)));
+      const zz = mul(r(z), r(z));
+      p = add(add(mul(horner(r(z), P), zz), z), c(1));
+    }
     // scale by 2^k in two exact steps so k down to -150 reaches the subnormals
     const k1 = np.floor(mul(r(k), c(0.5)));
     const y = mul(mul(p, pow2(r(k1))), pow2(sub(k, k1)));
@@ -378,6 +397,71 @@ function install(RULES, jax)
   RULES.erf_inv = ([x]) => [m.erfInv(x)];
   RULES.atan2 = ([y, x]) => [m.atan2(y, x)];
   RULES.pow = ([x, y]) => [m.pow(x, y)];
+  // which CPU's XLA the port matches: the FMA contractions and SIMD orders differ. x86 (the T4 reference runs)
+  // unless XLA_CPU=arm or globalThis.__novamacXlaCpu = 'arm' (recordings made on Apple silicon)
+  const xlaCpu = () => globalThis.__novamacXlaCpu ||
+    (typeof process !== 'undefined' && process.env && process.env.XLA_CPU) || 'x86';
+  const on64 = (v) => (typeof v.device === 'string' ? v.device : jax.defaultDevice()) !== 'webgpu';
+  // x86 XLA hands a whole-array float sum of 4096..32768 elements to YNNPACK (sum_k1_fp32_avx512, read from
+  // jaxlib 0.12.1): 16 lanes; each 256-element step adds 4 groups of 4 vectors, each group in order; 64-element
+  // steps for the rest, then a zero-padded tail; a Kahan update of the running sum every 1024 elements; at the
+  // end a halving tree over the lanes. 100% of jnp.sum on a Xeon 8259CL from 4096 to 32768 (notes/PARITY.md).
+  // wasm only: WebGPU's relaxed math folds the Kahan step.
+  const ynnSum = (x) =>
+  {
+    const np = jax.numpy, core = jax.core, n = x.shape[0];
+    const big = Math.floor(n / 256), rest = n - 256 * big, full = Math.floor(rest / 64), nsm = Math.ceil(rest / 64);
+    const cut = (a, lim) => core.shrink(a.ref, a.shape.map((d, j) => (lim[j] === undefined ? [0, d] : lim[j])));
+    // [k, 4, 16] -> ((v0 + v1) + v2) + v3, [k, 16]
+    const group = (a) =>
+    {
+      const v = [0, 1, 2, 3].map((q) => core.reshape(cut(a, [undefined, [q, q + 1]]), [a.shape[0], 16]));
+      a.dispose?.();
+      return np.add(np.add(np.add(v[0], v[1]), v[2]), v[3]);
+    };
+    const chunks = [];                       // [value [16], elements/4]
+    if (big)
+    {
+      const X = core.reshape(core.shrink(x.ref, [[0, 256 * big]]), [big, 4, 64]);
+      const g = [0, 1, 2, 3].map((j) => group(core.reshape(cut(X, [undefined, [j, j + 1]]), [big, 4, 16])));
+      X.dispose?.();
+      const B = np.add(np.add(np.add(g[0], g[1]), g[2]), g[3]);
+      for (let i = 0; i < big; i++)
+        chunks.push([core.reshape(cut(B, [[i, i + 1]]), [16]), 64]);
+      B.dispose?.();
+    }
+    if (nsm)
+    {
+      let R = core.shrink(x.ref, [[256 * big, n]]);
+      if (nsm * 64 > rest)
+        R = np.concatenate([R, np.zeros([nsm * 64 - rest], { dtype: 'float32' })]);
+      const T = group(core.reshape(R, [nsm, 4, 16]));
+      for (let i = 0; i < nsm; i++)
+        chunks.push([core.reshape(cut(T, [[i, i + 1]]), [16]), i < full ? 16 : 0]);
+      T.dispose?.();
+    }
+    x.dispose?.();
+    let s = np.zeros([16], { dtype: 'float32' }), c = np.zeros([16], { dtype: 'float32' }), blk = null, cnt = 0;
+    const kahan = () =>
+    {
+      const y = np.subtract(blk, c), t = np.add(s.ref, y.ref);
+      c = np.subtract(np.subtract(t.ref, s), y);
+      s = t;
+      blk = null;
+    };
+    for (const [v, k] of chunks)
+    {
+      blk = blk === null ? v : np.add(blk, v);
+      cnt += k;
+      if (k && cnt % 256 === 0)
+        kahan();
+    }
+    let v = blk === null ? np.negative(c) : np.subtract(blk, c);
+    v = np.add(s, v);
+    for (let w = 8; w >= 1; w /= 2)
+      v = np.add(core.shrink(v.ref, [[0, w]]), core.shrink(v, [[w, 2 * w]]));
+    return core.reshape(v, []);
+  };
   // XLA CPU's float sum order (measured on make_log_parts_lambda): a single trailing axis whose length is a
   // multiple of 8 is summed in 8 strided lanes, then the lanes by a halving tree; other sums are sequential,
   // which is jax-js's own order on wasm. Matches XLA bit for bit on wasm in every traced case.
@@ -385,6 +469,9 @@ function install(RULES, jax)
   RULES.reduce_sum = ([x], p) =>
   {
     const nd = x.ndim, n = x.shape[nd - 1];
+    if (nd === 1 && p.axes.length === 1 && n >= 4096 && n <= 32768 && x.dtype === 'float32' && xlaCpu() === 'x86' &&
+      on64(x) && globalThis.__novamacSumOrder !== false)
+      return [ynnSum(x)];
     if (x.dtype !== 'float32' || p.axes.length !== 1 || p.axes[0] !== nd - 1 || n % 8 !== 0 || n < 16 ||
       globalThis.__novamacSumOrder === false)
       return sum0([x], p);
@@ -400,11 +487,6 @@ function install(RULES, jax)
   const core = jax.core, np = jax.numpy;
   const f64 = (v) => core.cast(v, 'float64');
   const fma = (x, y, z) => core.cast(np.add(np.multiply(f64(x), f64(y)), f64(z)), 'float32');
-  // which CPU's XLA the port matches: the FMA contractions and SIMD orders differ. x86 (the T4 reference runs)
-  // unless XLA_CPU=arm or globalThis.__novamacXlaCpu = 'arm' (recordings made on Apple silicon)
-  const xlaCpu = () => globalThis.__novamacXlaCpu ||
-    (typeof process !== 'undefined' && process.env && process.env.XLA_CPU) || 'x86';
-  const on64 = (v) => (typeof v.device === 'string' ? v.device : jax.defaultDevice()) !== 'webgpu';
   // complex multiply, (a + bi)(c + di), as LLVM contracts it for the CPU that ran the reference (100% of
   // XLA's on the make_log_parts_lambda fft products, both): arm re = fma(-b, d, ac); x86 re = fma(a, c, -bd);
   // both im = fma(a, d, bc)

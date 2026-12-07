@@ -265,3 +265,40 @@ the x86 FFT mode, WebGPU on the T4, seeds.sh and the 128 px rerun are not done a
   DUCC FFT; positions vs Python 2.3e-6 / 2.2e-6 of the spread with it, 2.0e-6 / 2.1e-6 without (noise level,
   same decisions). 92.9 s wall, 3.65 GB peak. Published WebGPU and 128 px numbers are not re-measured (no
   VM); the FFT rule now also runs on WebGPU, so they may move in the last digit and need the T4 rerun.
+- Checkpoint 2026-12-07 23:09 UTC: Dan approved one T4. VM i-02b7cc7d634a8e45c (g4dn.xlarge, ca-central-1), SG
+  sg-0883d32bbe946893f (SSH from office-gw only). Terminate both when done; budget ~4 h.
+- 2026-12-07. Claim: the x86 FFT follows the arm model plus LLVM contraction. Repro: on the T4, `XLA_CPU=x86
+  DUCC_THREADS=4 node js/ducc-fft-check.js <x86 vectors> wasm|webgpu`. Result: partly confirmed. jaxlib
+  builds DUCC with fp-contract=fast: an fmul feeding only one fadd/fsub fuses into it, left operand first;
+  twiddle multiplies are SLP-vectorized with the products of the twiddle's real part fused (fwd re =
+  fma(vr, wr, vi*wi), bwd re = fma(vr, wr, -(vi*wi))). ducc-fft.js LazyCtx records each pass and applies
+  that rule. 100% at 24x24x8 and 40x40x8 (the novamac shapes), 99.9-99.97% at batches 23 and 61; 136x136
+  96-99% (rfft2) / 78-96% (irfft2): the SSE remainder lines are not modelled (no tested mode matched).
+  WebGPU (T4 Vulkan) gives the same figures as wasm. eqn-attr fft on x86 1.8 -> 0.0 eps.
+- 2026-12-07. Claim: Vulkan (T4, Dawn webgpu 0.6.2) contracts and folds like Metal. Repro: `node
+  js/repro-wgsl-contract.js` on the T4. Result: confirmed: a*b+c 73.1% plain, (a+b)-a 65.3%, 3-term
+  (a+b)+(c+d)-(a+b) 75.0%; the xor-zeros barrier gives 100% on every pattern, as on Metal.
+- 2026-12-07. Claim (item 2): x86 sum #1084 (8192 -> 1) has an order. Repro: optimized HLO dump
+  (`XLA_FLAGS=--xla_dump_to`) shows `__ynn_fusion`: XLA hands it to YNNPACK; disassembly of
+  `ynn::sum_k1_fp32_avx512` in libjax_common.so. Result: confirmed. 16 lanes; per 256 elements 4 groups of 4
+  vectors, each summed in order, then the groups in order; 64-element steps for the rest, zero-padded tail;
+  a Kahan update of the running sum every 1024 elements; a halving tree over the lanes. Emulation: 100% of
+  jnp.sum for 4096 <= n <= 32768 on the T4 (outside: other paths; shorter sums keep the 8-lane rule).
+  accurate-math.js `ynnSum`, x86 + wasm only (WebGPU folds the Kahan step). eqn-attr sum 0.7 -> 0.0.
+- 2026-12-07. Claim (item 3): x86 exp differs by contraction. Repro: Cephes exp in numpy, plain vs FMA
+  (x86 fp-contract=fast: z = fma(-k, C2, fma(-k, C1, x)), Horner by fma, p = fma(h, z*z, z) + 1) vs jnp.exp
+  on 21,024 inputs. Result: confirmed: 99.99% with FMA vs 98.95% plain. Rule in accurate-math.js exp, x86 +
+  wasm only (`__novamacExpFma`). eqn-attr exp 0.4 -> 0.0.
+- 2026-12-07. Claim (item 4): x86 conv has a fixed tap order. Repro: HLO shows a plain `convolution`
+  (XLA's Eigen conv thunk); 10 candidate orders (sequential plain/FMA, reversed, column-major, 4/8-lane,
+  even/odd accumulators) on 8x1x66x66, and one patch alone vs the same patch inside an image. Result:
+  struck: best 52%, and a patch alone gives a different value than in an image in 23 of 35 positions: the
+  order depends on where the output sits in Eigen's GEMM blocking. Left at 0.9 eps (3 eqns), time-boxed.
+- 2026-12-07. Note: the 2 remaining x86 div residuals (#558, #569, x / literal 65, 0.5 eps) are the
+  per-equation harness: its reference is eager XLA, which divides exactly; in the fused kernel XLA
+  multiplies by float32(1/65), which is what the rule does. Per op, x86 log parts lambda is now bit-exact
+  except conv.
+- 2026-12-07. Fix: jax-js-dcp.js `jit` spread a long pending list into `splice(0, 0, ...prevPending)`; the
+  x86 FFT port's extra eager ops (float64 FMA) overflowed the stack at 32 px on wasm ("Maximum call stack
+  size exceeded"). Now a loop. 16 px x86-mode wasm runs (32195.8 / 34268.3, = Python). Needs the same
+  change in the jax-js-dcp source before the next jax-js package.

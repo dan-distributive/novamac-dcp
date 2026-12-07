@@ -12846,7 +12846,10 @@ var Array$1 = class Array$12 extends Tracer {
           for (const exe of pending) exe.updateRc(+outputs.length - 1);
           const prevPending = [...new Set(args.flatMap((x) => x.#pending))];
           for (const exe of prevPending) exe.updateRc(+outputs.length);
-          pending.splice(0, 0, ...prevPending);
+          // not splice(0, 0, ...prevPending): a long list overflows the call stack (x86 FFT port at 32 px)
+          const tail = pending.splice(0);
+          for (const exe of prevPending) pending.push(exe);
+          for (const exe of tail) pending.push(exe);
         }
         args.forEach((x) => x.dispose());
         return outputs.map((source, i) => {

@@ -80,3 +80,15 @@ built, a constant FLT_MAX in the same position comes back as 0, eager or jitted,
   0.1.30 to 0.1.34 all carry it.
 - Fix: `Number.isSafeInteger(x)` (one word), in patches.js; DCP package jax-js@0.1.35 published
   2026-12-07 with it, and js/jax-js-dcp.js rebuilt. Repro correct on wasm and WebGPU.
+
+## Bug 6: jit stack overflow on a long pending-kernel list (DCP patch, not upstream)
+
+- Symptom: `RangeError: Maximum call stack size exceeded` in `jit` (jax-js-dcp.js `pending.splice(0, 0,
+  ...prevPending)`) on wasm, once a segment queues enough eager kernels before its jitted call.
+- Seen in: `XLA_CPU=x86 ACCURATE_MATH=1 node js/live.js kernels/pack-16 wasm --segment` after step 16, and
+  every seeds.sh wasm run at 32 px on the T4: the x86 FFT port emits ~4 eager ops per FMA (float64).
+- Cause: spreading an array as call arguments is bounded by the stack; the DCP `jit` patch
+  (~/DCP/dcp-packages/jax-js-dcp/patches.js) keeps upstream's spread (upstream src/frontend/array.ts:1208 has
+  the same line).
+- Fix: a push loop, in patches.js (committed in dcp-packages, not published) and js/jax-js-dcp.js.
+  16 px x86-mode wasm then completes with Python's log densities. Published jax-js 0.1.38 still has it.

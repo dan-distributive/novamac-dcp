@@ -163,6 +163,7 @@ function makeDucc(jax, opts)
     k.cat = (xs, axis) => keep(np.concatenate(xs.map((x) => x.ref), axis));
     k.stack = (xs, axis) => keep(np.stack(xs.map((x) => x.ref), axis));
     k.dispose = () => { for (const x of pool) x.dispose?.(); pool.length = 0; };
+    k.out = (x) => x;
     // complex values {r, i}
     k.cadd = (a, b) => ({ r: k.add(a.r, b.r), i: k.add(a.i, b.i) });
     k.csub = (a, b) => ({ r: k.sub(a.r, b.r), i: k.sub(a.i, b.i) });
@@ -177,6 +178,94 @@ function makeDucc(jax, opts)
       : { r: k.fma(v.r, w.r, k.neg(k.mul(v.i, w.i))), i: k.fma(v.r, w.i, k.mul(v.i, w.r)) });
     /** MULPM(a, b, c, d, e, f): a = c*e + d*f, b = c*f - d*e */
     k.mulpm = (c, d, e, f) => [k.fma(c, e, k.mul(d, f)), k.fma(c, f, k.neg(k.mul(d, e)))];
+    return k;
+  }
+
+  /** x86: jaxlib builds DUCC with fp-contract=fast, so LLVM fuses an fmul into the fadd/fsub that is its only
+   *  use, trying the left operand first, in every line (measured on the T4: notes/PARITY.md, "FFT on x86").
+   *  The lazy context records each pass as a graph and applies that rule when the pass's outputs are read.
+   *  Twiddle multiplies are SLP-vectorized: the products with the twiddle's real part are the fused ones. */
+  function LazyCtx(wide)
+  {
+    const e = Ctx(true, wide);
+    const node = (op, a, b, c) => ({ op, a, b, c, lazy: true });
+    const leaf = (t) => node('leaf', t);
+    const gen = (fn, ...args) => node('gen', fn, args);
+    const k = { keep: e.keep, lazyMode: true };
+    k.c = (v) => leaf(e.c(v));
+    k.tab = (vals, shape) => leaf(e.tab(vals, shape));
+    const L = (x) => (x && x.lazy ? x : leaf(x));
+    k.add = (a, b) => node('add', L(a), L(b));
+    k.sub = (a, b) => node('sub', L(a), L(b));
+    k.mul = (a, b) => node('mul', L(a), L(b));
+    k.neg = (a) => node('neg', L(a));
+    k.cmul = (s, a) => k.mul(k.c(s), a);
+    k.fma = (a, b, c) => k.add(k.mul(a, b), c);
+    k.F = (a, b, c) => node('F', L(a), L(b), L(c));
+    k.take = (x, ids, axis) => gen((t) => e.take(t, ids, axis), L(x));
+    k.reshape = (x, shape) => gen((t) => e.reshape(t, shape), L(x));
+    k.transpose = (x, perm) => gen((t) => e.transpose(t, perm), L(x));
+    k.cat = (xs, axis) => gen((...ts) => e.cat(ts, axis), ...xs.map(L));
+    k.stack = (xs, axis) => gen((...ts) => e.stack(ts, axis), ...xs.map(L));
+    k.cadd = (a, b) => ({ r: k.add(a.r, b.r), i: k.add(a.i, b.i) });
+    k.csub = (a, b) => ({ r: k.sub(a.r, b.r), i: k.sub(a.i, b.i) });
+    k.rot90 = (fwd, a) => (fwd ? { r: a.i, i: k.neg(a.r) } : { r: k.neg(a.i), i: a.r });
+    k.rot45 = (fwd, a) => (fwd ? { r: k.cmul(HSQT2, k.add(a.r, a.i)), i: k.cmul(HSQT2, k.sub(a.i, a.r)) }
+      : { r: k.cmul(HSQT2, k.sub(a.r, a.i)), i: k.cmul(HSQT2, k.add(a.i, a.r)) });
+    k.rot135 = (fwd, a) => (fwd ? { r: k.cmul(HSQT2, k.sub(a.i, a.r)), i: k.cmul(HSQT2, k.sub(k.neg(a.r), a.i)) }
+      : { r: k.cmul(HSQT2, k.sub(k.neg(a.r), a.i)), i: k.cmul(HSQT2, k.sub(a.r, a.i)) });
+    k.smul = (fwd, v, w) => (fwd
+      ? { r: k.F(v.r, w.r, k.mul(v.i, w.i)), i: k.F(v.i, w.r, k.neg(k.mul(v.r, w.i))) }
+      : { r: k.F(v.r, w.r, k.neg(k.mul(v.i, w.i))), i: k.F(v.i, w.r, k.mul(v.r, w.i)) });
+    k.mulpm = (c, d, e2, f) => [k.fma(c, e2, k.mul(d, f)), k.sub(k.mul(c, f), k.mul(d, e2))];
+    /** evaluate roots (sharing one use count) to tensors */
+    k.eval = (roots) =>
+    {
+      const uses = new Map(), seen = new Set(), stack = [];
+      const kids = (n) => (n.op === 'leaf' ? [] : n.op === 'gen' ? n.b : [n.a, n.b, n.c].filter(Boolean));
+      for (const r of roots) { uses.set(r, (uses.get(r) || 0) + 1); stack.push(r); }
+      while (stack.length)
+      {
+        const n = stack.pop();
+        if (seen.has(n)) continue;
+        seen.add(n);
+        for (const c of kids(n)) { uses.set(c, (uses.get(c) || 0) + 1); stack.push(c); }
+      }
+      const memo = new Map();
+      const fus = (n) => n.op === 'mul' && uses.get(n) === 1;
+      const fma = (a, b, c) => e.fma(a, b, c);
+      const ev = (n) =>
+      {
+        if (memo.has(n)) return memo.get(n);
+        let r;
+        const { op, a, b } = n;
+        if (op === 'leaf') r = a;
+        else if (op === 'gen') r = a(...b.map(ev));
+        else if (op === 'mul') r = e.mul(ev(a), ev(b));
+        else if (op === 'neg') r = e.neg(ev(a));
+        else if (op === 'F') r = fma(ev(a), ev(b), ev(n.c));
+        else if (op === 'add')
+        {
+          if (fus(a)) r = fma(ev(a.a), ev(a.b), ev(b));
+          else if (fus(b)) r = fma(ev(b.a), ev(b.b), ev(a));
+          else if (a.op === 'neg' && uses.get(a) === 1 && fus(a.a)) r = fma(e.neg(ev(a.a.a)), ev(a.a.b), ev(b));
+          else if (b.op === 'neg' && uses.get(b) === 1 && fus(b.a)) r = fma(e.neg(ev(b.a.a)), ev(b.a.b), ev(a));
+          else r = e.add(ev(a), ev(b));
+        }
+        else if (op === 'sub')
+        {
+          if (fus(a)) r = fma(ev(a.a), ev(a.b), e.neg(ev(b)));
+          else if (fus(b)) r = fma(e.neg(ev(b.a)), ev(b.b), ev(a));
+          else if (a.op === 'neg' && uses.get(a) === 1 && fus(a.a)) r = fma(e.neg(ev(a.a.a)), ev(a.a.b), e.neg(ev(b)));
+          else r = e.sub(ev(a), ev(b));
+        }
+        memo.set(n, r);
+        return r;
+      };
+      return roots.map(ev);
+    };
+    k.out = (x) => (x && x.lazy ? k.eval([x])[0] : x);
+    k.dispose = e.dispose;
     return k;
   }
 
@@ -673,6 +762,7 @@ function makeDucc(jax, opts)
     {
       B = rpass(k, p, fwd, a, b, (_, i) => R(n, i), B);
       if (!B) return null;
+      if (k.lazyMode) B = k.out(B);
     }
     return B;
   }
@@ -684,6 +774,7 @@ function makeDucc(jax, opts)
     {
       B = cpass(k, p, fwd, l1, n / (p * l1), (_, i) => R(n, i), B);
       if (!B) return null;
+      if (k.lazyMode) { const [r, i] = k.eval([B.r, B.i]); B = { r, i }; }
       l1 *= p;
     }
     return B;
@@ -700,9 +791,11 @@ function makeDucc(jax, opts)
       const part = ids.length === nlines ? ins : ins.map((x) => k.take(x, ids, x.shape.length - 1));
       return fn(k, part);
     };
-    const k = Ctx(false, wide), kc = Ctx(true, wide);
+    const k = opts.fuse() ? LazyCtx(wide) : Ctx(false, wide), kc = Ctx(true, wide);
     let outs;
-    if (!sca.length)
+    if (opts.fuse())
+      outs = run(range(0, nlines), false, k);       // x86: every line fused alike (remainder lines: see PARITY.md)
+    else if (!sca.length)
       outs = run(vec, false, k);
     else if (!vec.length)
       outs = run(sca, true, kc);
@@ -772,7 +865,7 @@ function makeDucc(jax, opts)
     for (; i < W - 1; i += 2, ii++) ids.push(ii, nh + ii);
     if (i < W) ids.push(ii);
     const d = k1.take(both, ids, 0);
-    const r = byLines([d], rows, lead * H * nh, wide, (k, [B]) => { const o = rfftExec(k, B, false); return o && [k.mul(o, k.c(1 / (H * W)))]; });
+    const r = byLines([d], rows, lead * H * nh, wide, (k, [B]) => { const o = rfftExec(k, B, false); return o && [k.out(k.mul(o, k.c(1 / (H * W))))]; });
     if (!r) { k1.dispose(); return null; }
     const out = np.reshape(np.transpose(np.reshape(r[0], [W, lead, H]), [1, 2, 0]), shp.slice(0, -1).concat([W]));
     k1.dispose();
@@ -796,6 +889,7 @@ function install(RULES, jax)
     vlen: () => (cpu() === 'arm' ? 4 : 8),
     nthreads: () => Number(globalThis.__novamacDuccThreads || env.DUCC_THREADS || (cpu() === 'arm' ? 8 : 4)),
     wide: (v) => (typeof v.device === 'string' ? v.device : jax.defaultDevice()) !== 'webgpu',
+    fuse: () => cpu() !== 'arm',
   });
   RULES.fft = (ins, p) =>
   {

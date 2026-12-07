@@ -74,7 +74,7 @@ So the bar is layered:
   99.5% bit-identical; log, sin, cos, atan2, tanh <= 1 ULP at p99; expm1 2; erf_inv 3 (was 48). Same
   on WebGPU once sin/cos used a two-term reduction (below). pow not yet fixed.
 - 2026-12-07. Claim: Dawn's WGSL compile reassociates a three-term subtraction chain inside a jitted
-  (fused) kernel. Repro: /private scratch redprobe2.js, x = 99.7, j = 128: `((a - j*C1) - j*C2) - j*C3`
+  (fused) kernel. Repro: `node js/repro-wgsl-reassoc.js`, x = 99.7, j = 128: `((a - j*C1) - j*C2) - j*C3`
   differs from the exact sequential result on WebGPU under jit only (wasm, and eager WebGPU, exact);
   two-term chains are kept. Runtime constants and a bitcast round trip do not prevent it. Result:
   confirmed; sin/cos reduction changed to two terms (12-bit C1).

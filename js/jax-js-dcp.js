@@ -1,4 +1,4 @@
-// jax-js-dcp.js: @jax-js/jax 0.1.28 bundle with DCP patches: fast-immediate, tiled-matmul, batch-submit, batch-submit-end, batch-submit-release, shared-pass, bindgroup-cache, shared-pass-dispatch, shared-pass-flush, bindgroup-cache-fn, uniform-cache, uniform-cache-fn, eager-jit, jit-plan-zsb, jit-plan-malloc, jit-plan-exec, jit-plan-fn, jit-plan-call, pool-best-fit, pool-real-size, mem-counters, mem-counters-fn, fast-hash, simplify-cache, simplify-cache-fn, free-steps, jit-lookup, jit-drop-stop-gradient, jit-drop-stop-gradient-fn, split-free-views, split-free-views-fn, attn-routine-enum, attn-routine-prim, attn-shader, attn-shader-case, attn-bind, attn-trace-base, attn-trace-eval, attn-trace-jaxpr, attn-abstract, attn-jit, attn-impl, attn-jvp, attn-nn, attn-nn-gate, core-exports
+// jax-js-dcp.js: @jax-js/jax 0.1.28 bundle with DCP patches: fast-immediate, tiled-matmul, batch-submit, batch-submit-end, batch-submit-release, shared-pass, bindgroup-cache, shared-pass-dispatch, shared-pass-flush, bindgroup-cache-fn, uniform-cache, uniform-cache-fn, eager-jit, jit-plan-zsb, jit-plan-malloc, jit-plan-exec, jit-plan-fn, jit-plan-call, pool-best-fit, pool-real-size, mem-counters, mem-counters-fn, fast-hash, simplify-cache, simplify-cache-fn, free-steps, jit-lookup, jit-drop-stop-gradient, jit-drop-stop-gradient-fn, split-free-views, split-free-views-fn, attn-routine-enum, attn-routine-prim, attn-shader, attn-shader-case, attn-bind, attn-trace-base, attn-trace-eval, attn-trace-jaxpr, attn-abstract, attn-jit, attn-impl, attn-jvp, attn-nn, attn-nn-gate, core-exports, wgsl-float-literal, wgsl-float-literal-f16, wgsl-float-literal-fn
 var __realSetImmediate = globalThis.setImmediate;
 if (typeof __realSetImmediate === "function" && globalThis.__jaxFastImmediate === true) {
   let spinStart = 0, lastCall = 0;
@@ -73,6 +73,10 @@ function maxValueWgsl(dtype) {
       throw new Error(`Unsupported dtype for WebGPU: ${dtype}`);
   }
 }
+function dcpFloatLit(value) {
+  const s = value.toString();
+  return /[.eE]/.test(s) ? s : s + ".0";
+}
 function constToWgsl(dtype, value) {
   if (dtype === "bool") return value ? "true" : "false";
   if (dtype === "int32") return value.toString();
@@ -80,12 +84,12 @@ function constToWgsl(dtype, value) {
   if (dtype === "float32") {
     if (Number.isNaN(value)) return "nan()";
     if (!Number.isFinite(value)) return value > 0 ? "inf()" : "-inf()";
-    return "f32(" + value.toString() + ")";
+    return "f32(" + dcpFloatLit(value) + ")";
   }
   if (dtype === "float16") {
     if (Number.isNaN(value)) return "f16(nan())";
     if (!Number.isFinite(value)) return value > 0 ? "f16(inf())" : "f16(-inf())";
-    return "f16(" + value.toString() + ")";
+    return "f16(" + dcpFloatLit(value) + ")";
   }
   throw new Error(`Unsupported const dtype: ${dtype}`);
 }

@@ -1,3 +1,5 @@
+"""Candidate tap orders for XLA CPU's 3x3 stride-2 conv, against lax.conv on this CPU; also checks whether
+one patch alone gives the same value as inside an image. Needs /tmp/eq*.npz from eqprobe-style dumps."""
 import numpy as np, jax, itertools
 from jax import lax
 f = np.float32

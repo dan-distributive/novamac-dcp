@@ -1,3 +1,4 @@
+"""Cephes exp, plain vs x86-contracted (FMA), against jnp.exp on this CPU. Run on the x86 reference host."""
 import numpy as np, jax, jax.numpy as jnp
 f = np.float32; d = np.float64
 def fma(a, b, c): return (d(a) * d(b) + d(c)).astype(f)

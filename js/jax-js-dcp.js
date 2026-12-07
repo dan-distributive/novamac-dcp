@@ -9380,7 +9380,7 @@ __export(dist_exports, {
     concatenate: concatenate$1, split: split$2, randomBits, gather, transpose: transpose$1, broadcast, reshape: reshape$1,
     flip: flip$1, shrink, pad: pad$1, scatter, neg, reciprocal: reciprocal$1, floor: floor$1, ceil: ceil$1,
     sin: sin$1, cos: cos$1, asin: asin$1, atan: atan$1, exp: exp$1, log: log$1, erf: erf$1, erfc: erfc$1, sqrt: sqrt$1,
-    stopGradient: stopGradient$1 }),
+    stopGradient: stopGradient$1, idiv }),
   Array: () => Array$1,
   ClosedJaxpr: () => ClosedJaxpr,
   DType: () => DType,

@@ -137,6 +137,41 @@ Times are EST.
   runner failed with "Different traces at same level". They now load at compile time. A cheaply
   prepared object (seed 2) then reproduces Python's final log densities exactly on wasm.
 
+## 8. Parity, the 3KIDNAS way (2026-12-07, 05:00 to 16:00)
+
+- Method carried over from the 3KIDNAS Fortran port (notes/PARITY.md): a ledger where every claim has a
+  repro, errors in float32 ULPs and in epsilons of the output's scale, Python's inputs forced into every
+  kernel call, a float64 reference (a promoting jaxpr interpreter) to say who is wrong, and per-equation
+  attribution: each equation of a kernel run alone with XLA's own inputs.
+- Op sweeps (1M inputs per op) showed jax-js transcendentals far from XLA: log 4590 ULP at p99 on wasm,
+  sin/cos ~700, pow 409. A Cephes-based replacement built from basic jax-js ops brought every op to 1-3 ULP
+  on both devices; exp is 98% bit-identical to XLA.
+- Metal (via Dawn) reassociates float arithmetic inside jitted WGSL: a Cody-Waite chain folds back into
+  j * fround(pi/4), and a pow's large exponent part loses its low bits. Fixes that survive any
+  reassociation: integer arithmetic for the exact parts (pi/4 as 12-bit integer chunks, the pow exponent
+  split in int32). Metal's division is a reciprocal multiply, so exact division is wasm-only.
+- Per-equation attribution found a bug in our own jax-js patch: the "fast-hash" patch hashed 1e38, FLT_MAX
+  and 0 alike, and the kernel caches trust the hash, so a constant FLT_MAX could come back as 0
+  (fixed, jax-js@0.1.35).
+- XLA CPU's float sum order, read off its outputs: a trailing axis of length 8k is summed in 8 strided
+  lanes and a halving tree, other sums sequentially. Doing the same makes every sum bit-exact on wasm.
+- Where it stands: in the log-likelihood kernel every equation but fft, conv and one complex multiply is
+  bit-exact with XLA on wasm; final log densities match Python's to print precision at 16, 32 and 128 px.
+
+## 9. Performance and memory, without moving the numbers (2026-12-07)
+
+- Every change below is checked bit-identical on the real kernels before it is kept.
+- Compile: jax-js rewrote the whole fused expression tree once per equation while fusing (quadratic);
+  skipping the no-op rewrites took the 128 px loop on a T4 from 120 to 80 s and peak RSS from 4.5 to
+  4.0 GB (jax-js@0.1.36).
+- The async kernel cache stored a result only after compiling, so concurrent requests each compiled the
+  same kernel: 11,280 wasm compiles for 744 kernels. And the single-threaded path instantiated the wasm
+  module on every dispatch (48,885 instances). Fixing both: 14% faster at 16 px.
+- wasm FFT and scatter recomputed twiddles and coordinates per element: tables and an odometer, 5-9%.
+- Result at 128 px, T4: Python/JAX on the CPU 54.8 min; jax-js on the T4's GPU 1 min 29 s end to end.
+- Memory at 16 px is mostly transient JS heap during compile (~500 MB for one large kernel, 26 MB live
+  after); the wasm heap itself is 147 MB with no fragmentation. Next target.
+
 ## Gotchas found (running list)
 
 1. `jax.core.ClosedJaxpr` / `jax.core.Jaxpr` are gone from the public `jax.core` in jax 0.12: walk
@@ -179,3 +214,12 @@ Times are EST.
     and verify the mapping once, then prepare new objects without tracing kernels.
 23. jax-js: never create cached device arrays lazily inside a jit trace (even a `reshape` of a host
     constant becomes a tracer); load everything a kernel needs before tracing it.
+24. Per-op parity sweeps miss input classes: cos was 1 ULP on random inputs and 31 ULP at float32(pi/2),
+    which the kernels feed it. Test the inputs the kernels actually see.
+25. GPU shader compilers reassociate float math: any trick that relies on evaluation order (Cody-Waite,
+    Dekker splits, Kahan) needs its exact parts in integer arithmetic.
+26. A hash used as a cache key must hash every value exactly: `Number.isInteger(1e38)` is true, and an
+    integer hash that keeps 64 bits maps it to 0.
+27. An async memo that stores the value after `await` compiles everything twice (or 15x) under
+    concurrency: store the promise.
+28. jax-js computes `a / b` as `a * (1/b)`: 1 ULP off a quarter of the time, NaN for 0 / subnormal.

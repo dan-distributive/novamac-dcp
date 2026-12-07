@@ -131,3 +131,9 @@ So the bar is layered:
   (summation order), conv 0.9, complex mul 0.7, pow 0.3, exp 0.2; every other equation bit-exact.
 - Open: XLA flushes subnormal results to zero (its exp has huge "errors" vs truth exactly there); the
   port does not. Matters only if subnormals reach a decision.
+- 2026-12-07. Claim: jax-js@0.1.37 (jit-const-share plus the compile/dispatch patches) changes no result.
+  Repro: T4, seed 1 at 32 px, `JAXJS_BUNDLE=<bundle> node live.js kernels/eq-32 wasm --segment` with 0.1.36 and
+  the new bundle. Result: confirmed, every result field of live-wasm.json identical (only timings differ).
+- Open (2026-12-07): in that wasm run chain 2 parts from Python (final log density 217849.4 vs 218518.4,
+  positions 4.8e-3 of spread) while chain 1 matches (1.9e-6); same with 0.1.36, and the same seed matched
+  both chains on WebGPU. Likely a flipped accept decision on the wasm float path: bisect with drift.js shadow.

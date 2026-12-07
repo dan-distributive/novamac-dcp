@@ -170,7 +170,12 @@ Times are EST.
 - wasm FFT and scatter recomputed twiddles and coordinates per element: tables and an odometer, 5-9%.
 - Result at 128 px, T4: Python/JAX on the CPU 54.8 min; jax-js on the T4's GPU 1 min 29 s end to end.
 - Memory at 16 px is mostly transient JS heap during compile (~500 MB for one large kernel, 26 MB live
-  after); the wasm heap itself is 147 MB with no fragmentation. Next target.
+  after); the wasm heap itself is 147 MB with no fragmentation. Dropping each fused expression after its
+  last use: chunk runner peak RSS 845 -> 548 MB.
+- GPU memory at 128 px was 8.9 GB: constants made inside traced code (`np.zeros(shape)`, iota) were realized
+  into a full buffer per jit and kept by its cache, 2,118 buffers holding 40 distinct values. Sharing one
+  read-only buffer per identical constant (jax-js@0.1.37): 1.27 GB, same speed, final state byte-identical
+  on wasm; the 32 px wasm run also went from 29 to 16 min. Toward 8 GB laptops (unified memory).
 
 ## Gotchas found (running list)
 
@@ -223,3 +228,8 @@ Times are EST.
 27. An async memo that stores the value after `await` compiles everything twice (or 15x) under
     concurrency: store the promise.
 28. jax-js computes `a / b` as `a * (1/b)`: 1 ULP off a quarter of the time, NaN for 0 / subnormal.
+29. A constant array built inside a jitted function becomes a jaxpr constant that jax-js materializes at full
+    size and keeps for the life of the jit cache: one zeros buffer per jitted function, not one in total.
+    Fixed in jax-js@0.1.37 by sharing identical constants.
+30. WebGPU runs are not run-to-run deterministic (final log density varies in the last printed digit): use
+    wasm for byte-identity checks between library versions.

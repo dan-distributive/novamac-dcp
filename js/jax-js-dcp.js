@@ -1,4 +1,4 @@
-// jax-js-dcp.js: @jax-js/jax 0.1.28 bundle with DCP patches: fast-immediate, tiled-matmul, batch-submit, batch-submit-end, batch-submit-release, shared-pass, bindgroup-cache, shared-pass-dispatch, shared-pass-flush, bindgroup-cache-fn, uniform-cache, uniform-cache-fn, eager-jit, jit-plan-zsb, jit-plan-malloc, jit-plan-exec, jit-plan-fn, jit-plan-call, pool-best-fit, pool-real-size, mem-counters, mem-counters-fn, fast-hash, simplify-cache, simplify-cache-fn, free-steps, jit-lookup, jit-drop-stop-gradient, jit-drop-stop-gradient-fn, split-free-views, split-free-views-fn, attn-routine-enum, attn-routine-prim, attn-shader, attn-shader-case, attn-bind, attn-trace-base, attn-trace-eval, attn-trace-jaxpr, attn-abstract, attn-jit, attn-impl, attn-jvp, attn-nn, attn-nn-gate, core-exports, wgsl-float-literal, wgsl-float-literal-f16, wgsl-float-literal-fn, jit-reindex-identity, jit-broadcast-same-shape, fft-twiddles, fft-twiddles-stage, fft-twiddles-radix, scatter-odometer, scatter-odometer-free, scatter-odometer-index, async-cache-inflight, wasm-instance-cache, jit-ctx-liveness
+// jax-js-dcp.js: @jax-js/jax 0.1.28 bundle with DCP patches: fast-immediate, tiled-matmul, batch-submit, batch-submit-end, batch-submit-release, shared-pass, bindgroup-cache, shared-pass-dispatch, shared-pass-flush, bindgroup-cache-fn, uniform-cache, uniform-cache-fn, eager-jit, jit-plan-zsb, jit-plan-malloc, jit-plan-exec, jit-plan-fn, jit-plan-call, pool-best-fit, pool-real-size, mem-counters, mem-counters-fn, fast-hash, simplify-cache, simplify-cache-fn, free-steps, jit-lookup, jit-drop-stop-gradient, jit-drop-stop-gradient-fn, split-free-views, split-free-views-fn, attn-routine-enum, attn-routine-prim, attn-shader, attn-shader-case, attn-bind, attn-trace-base, attn-trace-eval, attn-trace-jaxpr, attn-abstract, attn-jit, attn-impl, attn-jvp, attn-nn, attn-nn-gate, core-exports, wgsl-float-literal, wgsl-float-literal-f16, wgsl-float-literal-fn, jit-reindex-identity, jit-broadcast-same-shape, fft-twiddles, fft-twiddles-stage, fft-twiddles-radix, scatter-odometer, scatter-odometer-free, scatter-odometer-index, async-cache-inflight, wasm-instance-cache, jit-ctx-liveness, jit-const-share, jit-const-share-map
 var __realSetImmediate = globalThis.setImmediate;
 if (typeof __realSetImmediate === "function" && globalThis.__jaxFastImmediate === true) {
   let spinStart = 0, lastCall = 0;
@@ -15,6 +15,7 @@ if (typeof __realSetImmediate === "function" && globalThis.__jaxFastImmediate ==
   };
 }
 function dcpMem() { return globalThis.__jaxMem ??= { live: 0, peak: 0, plan: 0 }; }
+var dcpConstShare = new Map();
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -12804,6 +12805,26 @@ var Array$1 = class Array$12 extends Tracer {
         const dcpProg = jitCompile(backend, jaxpr);
         /* realize arguments first: a lazy argument (fresh array, constant) gets its filling kernel here, and that
            kernel must be submitted before an eager replay dispatches the program (else it reads unfilled buffers) */
+        if (globalThis.__jaxConstShare !== false) for (let i = 0; i < args.length; i++) {
+          const x = args[i];
+          if (!(x.#source instanceof AluExp) || !x.#st.contiguous || x.#st.size < 1024) continue;
+          /* exact structural key: op, dtype and argument of every node (-0 kept apart from 0) */
+          const key = x.#dtype + "|" + x.#st.shape.join("x") + "|" + x.#source.fold((n, parts) => n.op + ":" + n.dtype + ":" +
+            (Object.is(n.arg, -0) ? "-0" : typeof n.arg === "number" ? String(n.arg) : JSON.stringify(n.arg ?? null)) + "(" + parts.join(",") + ")");
+          if (key.length > 4096) continue;
+          const m = dcpConstShare.get(backend) ?? (dcpConstShare.set(backend, new Map()), dcpConstShare.get(backend));
+          const hit = m.get(key);
+          if (hit) {
+            /* the fill kernel has no inputs: submitting it now is always safe */
+            for (const exe of hit.#pending) { exe.prepareSync(); exe.submit(); }
+            backend.incRef(hit.#source);
+            x.#source = hit.#source;
+            x.#st = hit.#st;
+          } else {
+            x.#realize();
+            m.set(key, x.ref);
+          }
+        }
         for (const x of args) x._realizeSource();
         /* eager-prepare (off: __jaxEagerPrepare = false): a pending argument whose kernel is not compiled yet (a fresh
            embedding lookup) no longer sends the program down the lazy path, where every dispatch makes new buffers and

@@ -44,6 +44,7 @@ const DAWN = process.env.DAWN_NODE || '/Users/dandesjardins/DCP/dcp-mac-worker/b
     S = pack.state;
     cfg = pack.settings;
     at = pack.at;
+    pack.stateSource = JSON.parse(f(`${obj}/state.json`)).source;
   }
   else
   {
@@ -64,11 +65,16 @@ const DAWN = process.env.DAWN_NODE || '/Users/dandesjardins/DCP/dcp-mac-worker/b
     console.log(`  ${k.padEnd(40)} ${String(t.calls).padStart(3)} calls  ${(t.ms / 1000).toFixed(1).padStart(7)} s  (first ${(t.first / 1000).toFixed(1)} s)`);
   const js = trace.chunk_logdensity[trace.chunk_logdensity.length - 1];
   let py = '';
-  if (rec)
+  // the Python reference: the recorded run (a pack's object names its source recording, if still there)
+  let refRec = rec, refArrays = arrays;
+  if (!rec && source.stateSource && fs.existsSync(path.join(source.stateSource, 'replay.json')))
   {
-    const last = rec.calls.filter((c) => c.kernel.startsWith('make_score_fn')).pop();
-    py = `  python ${Array.from(arrays[`c${last.seq}_out_1`].data, (v) => v.toFixed(1)).join(' ')}`;
+    refRec = JSON.parse(fs.readFileSync(path.join(source.stateSource, 'replay.json')));
+    refArrays = loadArrays(path.join(source.stateSource, 'arrays'));
   }
+  const last = refRec && refRec.calls.filter((c) => c.kernel.startsWith('make_score_fn')).pop();
+  if (last)
+    py = `  python ${Array.from(refArrays[`c${last.seq}_out_1`].data, (v) => v.toFixed(1)).join(' ')}`;
   console.log(`final log density per chain: js ${js.map((v) => v.toFixed(1)).join(' ')}${py}`);
   fs.writeFileSync(path.join(dir, `live-${device}.json`), JSON.stringify({
     device, wall, timing: K.timing, chunk_logdensity: trace.chunk_logdensity, step_size: trace.step_size,

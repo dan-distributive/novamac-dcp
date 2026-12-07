@@ -39,7 +39,7 @@ const option = (name, dflt) =>
   const job = compute.for(data, String(require('./dcp-work')), [arg]);
   job.computeGroups = [{ attachKey, attachSecret }];
   job.public.name = `novamac PoC: ${ids.length} object(s)`;
-  job.requires(['./jax-js-dcp', './ir-run', './chunk-loop', './host-prng', './kernel-provider', './pack-load']);
+  job.requires(['./jax-js-dcp', './ir-run', './chunk-loop', './host-prng', './kernel-provider', './pack-load', './setup-tail']);
   job.requirements.environment = { webgpu: true };
   fs.mkdirSync(out, { recursive: true });
   job.on('accepted', () => console.log('job', job.id));

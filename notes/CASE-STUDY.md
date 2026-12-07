@@ -116,6 +116,27 @@ Times are EST.
   Python's final log density. It also showed that jit tracing blocks the event loop for up to 27 s,
   so progress reports during the first chunk are close to the scheduler's limit.
 
+## 7. Moving the client/worker line, and a crash (2026-12-07, 03:25 to 05:00)
+
+- The first 128 px run on the 8 GB laptop froze the whole Mac (forced restart, no panic log): undeduped
+  replay kernels (~400 MB of constants) plus a 16 GB Node heap cap. Rule since then: heavy runs go to
+  the T4 or the office Mac, never the development laptop, and every heavy run gets a memory guard.
+- Setup timings at 128 px decided where the line goes: everything up to the initial step-size search
+  takes ~15 s, the search itself (a compiled 1-step runner, up to 30 calls) 269 s. So the search and
+  the rest of setup moved to the worker (`js/setup-tail.js`), and the client stops at the search.
+- Each object's data constants (baked into the kernels when JAX traces them) turned out to be plain
+  functions of that captured state: arrays as they are, one image transposed, a log. `pack.py` finds
+  the recipe for each and checks it bit for bit on every object, so a new object costs one setup run
+  (`replay.py` with `REPLAY_AT=search REPLAY_STOP=1`, 28 s at 16 px) and `pack.py --object`, with no
+  full recorded run. Checked: the object bytes equal those from a full recording.
+- Replay caught a bug in the replay tool itself: captured state arrays were references that the rest
+  of the run mutated, and an inf-vs-finite comparison (NaN error) passed silently. Both fixed; every
+  recording redone.
+- Packing then exposed a jax-js interpreter bug of ours: nested scan-body constants were loaded
+  lazily inside the jit trace, so the shared cache held the first kernel's tracers and the second
+  runner failed with "Different traces at same level". They now load at compile time. A cheaply
+  prepared object (seed 2) then reproduces Python's final log densities exactly on wasm.
+
 ## Gotchas found (running list)
 
 1. `jax.core.ClosedJaxpr` / `jax.core.Jaxpr` are gone from the public `jax.core` in jax 0.12: walk
@@ -150,3 +171,11 @@ Times are EST.
     content before shipping, and load each constant once on the device.
 19. Synchronous jit tracing in jax-js blocks the event loop, so a `setInterval` progress keep-alive
     cannot fire during compile.
+20. Capturing numpy state by reference records its end-of-run values when the code mutates in place
+    later: copy at capture time.
+21. A relative-error check `|a - b| / |b|` is NaN for inf vs finite, and NaN fails every `>` test, so
+    the mismatch passes: treat non-finite differences as failures explicitly.
+22. Kernel constants that differ per object are usually simple functions of the object's state; find
+    and verify the mapping once, then prepare new objects without tracing kernels.
+23. jax-js: never create cached device arrays lazily inside a jit trace (even a `reshape` of a host
+    constant becomes a tracer); load everything a kernel needs before tracing it.

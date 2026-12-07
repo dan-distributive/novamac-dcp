@@ -50,6 +50,7 @@ function openPack({ kernelsJson, weights, stateJson, stateBin, objectBin })
   return {
     binding: k.binding,
     kernel: (name) => ({ ir: k.kernels[name], blob }),
+    at: st.loop_start.at || 'loop',
     state: resolve(st.loop_start.state, arrays),
     settings: resolve(st.loop_start.settings, arrays),
   };

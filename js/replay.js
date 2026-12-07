@@ -13,7 +13,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { runChunkLoop } = require('./chunk-loop');
+const { runSample } = require('./setup-tail');
 
 const { loadArrays, resolve } = require('./replay-data');
 
@@ -29,7 +29,8 @@ function compare(got, want)
     const a = Number(g[i]), b = Number(w[i]);
     if (Number.isNaN(a) && Number.isNaN(b))
       continue;
-    const e = a === b ? 0 : Math.abs(a - b) / Math.max(1e-6, Math.abs(b));
+    // inf vs finite (or the other sign) is a mismatch: |a - b| / |b| would be NaN and pass the tolerance
+    const e = a === b ? 0 : (Number.isFinite(a) && Number.isFinite(b) ? Math.abs(a - b) / Math.max(1e-6, Math.abs(b)) : Infinity);
     if (e > worst)
     {
       worst = e;
@@ -98,7 +99,7 @@ function compare(got, want)
     },
     outKeys: (logical) => binding[JSON.stringify(logical)].outKeys,
   };
-  await runChunkLoop(S, cfg, K, (m) => console.log('[loop] ' + m));
+  await runSample(ls.at, S, cfg, K, (m) => console.log('[loop] ' + m));
   const missing = rec.calls.length - seq;
   fs.writeFileSync(path.join(dir, 'binding.json'), JSON.stringify(binding, null, 1));
   console.log(`\nreplay: ${seq - ls.seq} calls matched in order, ${failures} with input mismatches, ${missing} recorded calls never made`);

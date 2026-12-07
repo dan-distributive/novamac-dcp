@@ -10,10 +10,15 @@
              object's object.bin, at the same offsets for every object; the IR marks them "obj": true.
            - Identical kernels (one jitted function called per block, e.g. the hvp probes) are kept once.
          With one run every constant counts as shared, so pack several objects to find the data constants.
+         Each data constant is also matched to the captured state it comes from (an array, one image of
+         it, transposed, or its log), and the recipe goes into kernels.json, checked on every object:
+         a new object then needs only its state (replay.py with REPLAY_AT=search REPLAY_STOP=1, setup up
+         to the step-size search), not a full recorded run: pack.py --object.
 @author  Dan Desjardins, with Claude
 @date    2026-12-07
 
 Usage: python pack.py <out dir> <replay dir> [<replay dir> ...]
+       python pack.py --object <pack dir> <n> <state capture dir>
 Writes: kernels.json (binding + IR per kernel), weights.bin, objects/<n>/{state.json, state.bin, object.bin}
 """
 
@@ -22,6 +27,8 @@ import json
 import os
 import re
 import sys
+
+import numpy as np
 
 
 def _bodies(body):
@@ -44,6 +51,95 @@ def _align(buf):
         buf.append(0)
 
 
+def _state_arrays(src):
+    """The captured state's arrays (not the per-call ones) of a replay dir: {name: ndarray}."""
+    man = json.load(open(os.path.join(src, "arrays.json")))
+    blob = open(os.path.join(src, "arrays.bin"), "rb").read()
+    return {m["name"]: np.frombuffer(blob[m["offset"]:m["offset"] + m["nbytes"]], dtype=m["dtype"]).reshape(m["shape"])
+            for m in man if not re.fullmatch(r"c\d+_(in|out)_\d+", m["name"])}
+
+
+def _apply(recipe, arrays):
+    a = arrays[recipe["from"]]
+    if "index" in recipe:
+        a = a[recipe["index"]]
+    if recipe.get("transpose"):
+        a = a.T
+    a = a.astype(recipe["dtype"])
+    if recipe.get("log"):
+        a = np.log(a)
+    return np.ascontiguousarray(a).reshape(recipe["shape"])
+
+
+def _candidates(shape, dtype, arrays):
+    n = int(np.prod(shape))
+    for name, a in sorted(arrays.items()):
+        if a.dtype.kind not in "fiu":
+            continue
+        base = {"from": name, "shape": shape, "dtype": dtype}
+        if a.size == n:
+            yield base
+            yield {**base, "log": True}
+            if a.ndim == 2:
+                yield {**base, "transpose": True}
+        if a.ndim >= 2 and a[0].size == n:
+            for i in range(a.shape[0]):
+                yield {**base, "index": i}
+                if a.ndim == 3:
+                    yield {**base, "index": i, "transpose": True}
+
+
+def _find_recipe(shape, dtype, datas, states):
+    """The state array (and op) each object's constant comes from, bit-exact on every object; None if none."""
+    with np.errstate(all="ignore"):
+        for r in _candidates(shape, dtype, states[0]):
+            try:
+                if all(_apply(r, st).tobytes() == d for st, d in zip(states, datas)):
+                    return r
+            except (KeyError, IndexError, ValueError):
+                continue
+    return None
+
+
+def _write_object(odir, src, obj_bytes):
+    """objects/<n>: loop-start state (the replay record minus the per-call arrays) and data constants."""
+    os.makedirs(odir, exist_ok=True)
+    rec = json.load(open(os.path.join(src, "replay.json")))
+    man = json.load(open(os.path.join(src, "arrays.json")))
+    arrays = open(os.path.join(src, "arrays.bin"), "rb").read()
+    keep, blob = [], bytearray()
+    for m in man:
+        if re.fullmatch(r"c\d+_(in|out)_\d+", m["name"]):
+            continue
+        _align(blob)
+        keep.append({**m, "offset": len(blob)})
+        blob += arrays[m["offset"]:m["offset"] + m["nbytes"]]
+    with open(os.path.join(odir, "state.json"), "w") as fh:
+        json.dump({"source": os.path.abspath(src), "loop_start": rec["loop_start"], "arrays": keep}, fh, separators=(",", ":"))
+    with open(os.path.join(odir, "state.bin"), "wb") as fh:
+        fh.write(bytes(blob))
+    with open(os.path.join(odir, "object.bin"), "wb") as fh:
+        fh.write(bytes(obj_bytes))
+
+
+def add_object(pack, n, src):
+    """A new object for an existing pack, from its state alone (the recipes in kernels.json)."""
+    k = json.load(open(os.path.join(pack, "kernels.json")))
+    rec = json.load(open(os.path.join(src, "replay.json")))
+    if rec["loop_start"].get("at") != k.get("captured_at"):
+        raise ValueError(f"{src}: captured at {rec['loop_start'].get('at')}, the pack's objects at {k.get('captured_at')}")
+    if any(r is None for r in k["object_recipes"]):
+        raise ValueError(f"{pack}: some data constants have no recipe; the object needs a full recorded run")
+    arrays = _state_arrays(src)
+    obj = bytearray()
+    for r in k["object_recipes"]:
+        _align(obj)
+        assert len(obj) == r["offset"]
+        obj += _apply(r, arrays).tobytes()
+    _write_object(os.path.join(pack, "objects", str(n)), src, obj)
+    print(f"object {n}: {len(obj) / 1e3:.0f} KB of data constants from {len(k['object_recipes'])} recipes")
+
+
 def main(out, srcs):
     os.makedirs(out, exist_ok=True)
     binding = json.load(open(os.path.join(srcs[0], "binding.json")))
@@ -53,7 +149,11 @@ def main(out, srcs):
             raise ValueError(f"{src}: the chunk loop made different calls than in {srcs[0]}; pack them separately")
     weights, shared = bytearray(), {}
     objects = [bytearray() for _ in srcs]
-    slots = {}
+    slots, recipes = {}, []
+    states = [_state_arrays(src) for src in srcs]
+    ats = {json.load(open(os.path.join(src, "replay.json")))["loop_start"].get("at", "loop") for src in srcs}
+    if len(ats) != 1:
+        raise ValueError(f"the runs were captured at different points: {ats}")
     kernels, n_consts, n_obj = {}, 0, 0
     for name in sorted({b["kernel"] for b in binding.values()}):
         irs = [json.load(open(os.path.join(src, "kernels", name + ".json"))) for src in srcs]
@@ -81,6 +181,8 @@ def main(out, srcs):
                     slots[hashes] = len(objects[0])
                     for o, d in zip(objects, datas):
                         o += d
+                    r = _find_recipe(c["shape"], c["dtype"], datas, states)
+                    recipes.append(r and {**r, "offset": slots[hashes]})
                 c["offset"] = slots[hashes]
                 c["obj"] = True
         if irs[0].get("weights"):
@@ -98,34 +200,24 @@ def main(out, srcs):
     if dropped:
         print(f"identical kernels merged: {', '.join(dropped)}")
     with open(os.path.join(out, "kernels.json"), "w") as fh:
-        json.dump({"format": "novamac-dcp-pack/2", "binding": binding, "kernels": kernels}, fh, separators=(",", ":"))
+        json.dump({"format": "novamac-dcp-pack/3", "captured_at": ats.pop(), "object_recipes": recipes if len(srcs) > 1 else [],
+                   "binding": binding, "kernels": kernels}, fh, separators=(",", ":"))
     with open(os.path.join(out, "weights.bin"), "wb") as fh:
         fh.write(bytes(weights))
 
-    # per object: loop-start state (the replay record minus the per-call arrays) and data constants
     for i, src in enumerate(srcs):
-        odir = os.path.join(out, "objects", str(i))
-        os.makedirs(odir, exist_ok=True)
-        rec = json.load(open(os.path.join(src, "replay.json")))
-        man = json.load(open(os.path.join(src, "arrays.json")))
-        arrays = open(os.path.join(src, "arrays.bin"), "rb").read()
-        keep, blob = [], bytearray()
-        for m in man:
-            if re.fullmatch(r"c\d+_(in|out)_\d+", m["name"]):
-                continue
-            _align(blob)
-            keep.append({**m, "offset": len(blob)})
-            blob += arrays[m["offset"]:m["offset"] + m["nbytes"]]
-        with open(os.path.join(odir, "state.json"), "w") as fh:
-            json.dump({"source": os.path.abspath(src), "loop_start": rec["loop_start"], "arrays": keep}, fh, separators=(",", ":"))
-        with open(os.path.join(odir, "state.bin"), "wb") as fh:
-            fh.write(bytes(blob))
-        with open(os.path.join(odir, "object.bin"), "wb") as fh:
-            fh.write(bytes(objects[i]))
+        _write_object(os.path.join(out, "objects", str(i)), src, objects[i])
+    known = sum(r is not None for r in recipes)
+    print(f"data constants traced to the state: {known}/{len(recipes)}"
+          + "".join(f"\n  @{r['offset']:>6} {r['shape']} <- {'log ' if r.get('log') else ''}{r['from']}"
+                    f"{'[%d]' % r['index'] if 'index' in r else ''}{'.T' if r.get('transpose') else ''}" for r in recipes if r))
     print(f"{len(kernels)} kernels, {n_consts} consts -> {len(shared)} shared ({len(weights) / 1e6:.2f} MB) + "
           f"{len(slots)} per object ({len(objects[0]) / 1e3:.0f} KB each, from {n_obj} uses); "
           f"kernels.json {os.path.getsize(os.path.join(out, 'kernels.json')) / 1e6:.1f} MB; {len(srcs)} object(s)")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2:])
+    if sys.argv[1] == "--object":
+        add_object(sys.argv[2], sys.argv[3], sys.argv[4])
+    else:
+        main(sys.argv[1], sys.argv[2:])

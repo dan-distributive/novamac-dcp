@@ -15,7 +15,7 @@ const { loadIR } = require('./ir-load');
 const { loadArrays, resolve } = require('./replay-data');
 const { openPack } = require('./pack-load');
 const { makeProvider } = require('./kernel-provider');
-const { runChunkLoop } = require('./chunk-loop');
+const { runSample } = require('./setup-tail');
 
 const DAWN = process.env.DAWN_NODE || '/Users/dandesjardins/DCP/dcp-mac-worker/build-arm64/DCP Worker.app/Contents/Resources/dawn.node';
 
@@ -33,7 +33,7 @@ const DAWN = process.env.DAWN_NODE || '/Users/dandesjardins/DCP/dcp-mac-worker/b
   await jax.init();
   jax.defaultDevice(device);
 
-  let source, S, cfg, rec = null, arrays = null;
+  let source, S, cfg, at, rec = null, arrays = null;
   const f = (n) => fs.readFileSync(path.join(dir, n));
   if (fs.existsSync(path.join(dir, 'kernels.json')))
   {
@@ -43,6 +43,7 @@ const DAWN = process.env.DAWN_NODE || '/Users/dandesjardins/DCP/dcp-mac-worker/b
     source = pack;
     S = pack.state;
     cfg = pack.settings;
+    at = pack.at;
   }
   else
   {
@@ -50,12 +51,13 @@ const DAWN = process.env.DAWN_NODE || '/Users/dandesjardins/DCP/dcp-mac-worker/b
     arrays = loadArrays(path.join(dir, 'arrays'));
     S = resolve(rec.loop_start.state, arrays);
     cfg = resolve(rec.loop_start.settings, arrays);
+    at = rec.loop_start.at || 'loop';
     source = { binding: JSON.parse(f('binding.json')), kernel: (name) => loadIR(path.join(dir, 'kernels'), name) };
   }
   const K = makeProvider(jax, source, { segment: argv.includes('--segment') });
 
   const t0 = performance.now();
-  const trace = await runChunkLoop(S, cfg, K, (m) => console.log('[loop] ' + m));
+  const trace = await runSample(at, S, cfg, K, (m) => console.log('[loop] ' + m));
   const wall = (performance.now() - t0) / 1000;
   console.log(`\nchunk loop on jax-js/${device}${argv.includes('--segment') ? ' (segmented)' : ''}: ${wall.toFixed(1)} s`);
   for (const [k, t] of Object.entries(K.timing).sort((a, b) => b[1].ms - a[1].ms))

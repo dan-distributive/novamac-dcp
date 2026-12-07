@@ -868,7 +868,22 @@ function makeInterpreter(jax, blob)
     return body.outvars.map(read);
   }
 
-  return { run, runSegmented, RULES, bodyConsts, setHook: (f) => { onEqn = f; } };
+  /** Loads the constants of every nested body now. Loaded lazily inside a jit trace they would be that
+   *  trace's tracers, and the shared cache would hand them to the next kernel traced (a pack shares one
+   *  blob across kernels): "Different traces at same level". */
+  function preload(body)
+  {
+    for (const e of body.eqns)
+      for (const v of Object.values(e.params))
+        for (const x of Array.isArray(v) ? v : [v])
+          if (x && typeof x === 'object' && x.__jaxpr__)
+          {
+            bodyConsts(x.__jaxpr__).forEach((c) => c.dispose?.());
+            preload(x.__jaxpr__);
+          }
+  }
+
+  return { run, runSegmented, RULES, bodyConsts, preload, setHook: (f) => { onEqn = f; } };
 }
 
 /**
@@ -877,7 +892,8 @@ function makeInterpreter(jax, blob)
  */
 function compile(jax, ir, blob, opts = {})
 {
-  const { run, runSegmented } = makeInterpreter(jax, blob);
+  const { run, runSegmented, preload } = makeInterpreter(jax, blob);
+  preload(ir);
   const weights = ir.weights.map((w) => blobArray(jax, blob, w));
   const consts = ir.consts.map((c) => sharedConst(jax, blob, c));
   const segment = opts.segment ?? ENV.IR_SEGMENT === '1';

@@ -2,7 +2,9 @@
 @file    replay.py
          Records a Python run of a workload for the JS orchestrator's replay harness:
            - every concrete call of a jitted kernel, in order (kernel IR name, input and output arrays);
-           - the locals of Novamac.sample() and the sampler's settings at the chunk loop's first line.
+           - the locals of Novamac.sample() and the sampler's settings at the chunk loop's first line
+           (REPLAY_AT=search: at the initial step-size search instead). REPLAY_STOP=1 stops sample() there:
+           a new object's state for pack.py --object, for the cost of setup alone.
          The JS port of the chunk loop is correct when, fed the recorded kernel outputs, it issues the
          same calls with the same inputs (js/replay.js). Kernel IR is dumped as dep_trace.py does.
 @author  Dan Desjardins, with Claude
@@ -25,7 +27,17 @@ import dep_trace  # noqa: E402  (patches jax.jit)
 import jax  # noqa: E402
 import numpy as np  # noqa: E402
 
-LOOP_FILE, LOOP_FUNC, LOOP_TEXT = "inference.py", "sample", "for ci, (s0, s1) in enumerate(chunk_bounds):"
+# where the capture happens: the chunk loop's first line (JS runs the loop), or the initial step-size
+# search (JS runs the search, the start checks and the first save too: js/setup-tail.js)
+CAPTURE_AT = os.environ.get("REPLAY_AT", "loop")
+STOP = os.environ.get("REPLAY_STOP") == "1"
+
+
+class _Captured(Exception):
+    """Raised from the tracer to end sample() at the capture point (REPLAY_STOP=1)."""
+LOOP_FILE, LOOP_FUNC = "inference.py", "sample"
+LOOP_TEXT = {"loop": "for ci, (s0, s1) in enumerate(chunk_bounds):",
+             "search": 'with Timer("initial step size search (includes compile)", timings):'}[CAPTURE_AT]
 calls = []          # [{seq, kernel, n_in, n_out}]
 loop_start = {"seq": None}
 _arrays = {}
@@ -97,7 +109,7 @@ def _jsonable(v, depth=0, path="x"):
         return {"__type__": type(v).__name__, **{k: _jsonable(x, depth + 1, f"{path}.{k}") for k, x in vars(v).items()
                                                  if not callable(x) and not k.startswith("_")}}
     if isinstance(v, (np.ndarray, jax.Array)) and np.asarray(v).dtype.kind in "fiub":
-        _arrays[path] = np.asarray(v)
+        _arrays[path] = np.array(v, copy=True)   # a snapshot: sample() mutates some in place later
         return {"__array__": path, "dtype": str(np.asarray(v).dtype), "shape": list(np.shape(v))}
     return {"__skip__": type(v).__name__}
 
@@ -109,7 +121,7 @@ def _capture(frame):
         if k == "self":
             continue
         if isinstance(v, (np.ndarray, jax.Array)) and np.asarray(v).dtype.kind in "fiub":
-            _arrays[f"state_{k}"] = np.asarray(v)
+            _arrays[f"state_{k}"] = np.array(v, copy=True)
             state[k] = {"__array__": f"state_{k}", "dtype": str(np.asarray(v).dtype), "shape": list(np.shape(v))}
         else:
             state[k] = _jsonable(v, 0, f"state_{k}")
@@ -129,6 +141,7 @@ def _capture(frame):
         if not (isinstance(j, dict) and ("__skip__" in j or "__array__" in j)):
             settings[k] = j
     loop_start["seq"] = len(calls)
+    loop_start["at"] = CAPTURE_AT
     loop_start["state"] = state
     loop_start["settings"] = settings
 
@@ -156,6 +169,8 @@ def _line_tracer(frame, event, arg):
             _capture(frame)
             sys.settrace(None)
             frame.f_trace = None
+            if STOP:
+                raise _Captured()
             return None
     return _line_tracer
 
@@ -168,8 +183,12 @@ def main(workload_path):
     for phase, fn in workload.phases():
         if phase == "sample":
             sys.settrace(_tracer)
-        fn()
-        sys.settrace(None)
+        try:
+            fn()
+        except _Captured:
+            break
+        finally:
+            sys.settrace(None)
     write_arrays(os.path.join(OUT, "arrays"), _arrays)
     with open(os.path.join(OUT, "replay.json"), "w") as fh:
         json.dump({"format": "novamac-dcp-replay/1", "calls": calls, "loop_start": loop_start}, fh, indent=1, default=str)

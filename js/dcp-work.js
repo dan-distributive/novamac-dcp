@@ -3,9 +3,10 @@
  *          DCP work function: one slice samples one object (supernova) with novamac's chunk loop on jax-js,
  *          on WebGPU when the worker has it, wasm otherwise. The kernels and their shared weights (a pack
  *          from tools/pack.py) are fetched from arg.base; the object's loop-start state and data constants
- *          from datum.state.
+ *          from datum.state. With a pack captured at the step-size search
+ *          (REPLAY_AT=search), the search and the rest of setup run here too.
  *          Modules come from job.requires: ./jax-js-dcp, ./ir-run, ./chunk-loop, ./host-prng,
- *          ./kernel-provider, ./pack-load.
+ *          ./kernel-provider, ./pack-load, ./setup-tail.
  *          Returns the posterior states saved by the loop, the trace the products need, and timing.
  * @author  Dan Desjardins, with Claude
  * @date    2026-12-07
@@ -22,7 +23,7 @@ async function novamacWork(datum, arg)
     const { jax } = require('./jax-js-dcp');
     const { openPack } = require('./pack-load');
     const { makeProvider } = require('./kernel-provider');
-    const { runChunkLoop } = require('./chunk-loop');
+    const { runSample } = require('./setup-tail');
 
     await jax.init();
     const device = arg.device || (globalThis.navigator && navigator.gpu ? 'webgpu' : 'wasm');
@@ -45,7 +46,7 @@ async function novamacWork(datum, arg)
     const nChunks = pack.state.chunk_bounds.length;
     let chunk = 0;
     const log = [];
-    const trace = await runChunkLoop(pack.state, pack.settings, K, (m) =>
+    const trace = await runSample(pack.at, pack.state, pack.settings, K, (m) =>
     {
       log.push(m);
       if (m.startsWith('step '))

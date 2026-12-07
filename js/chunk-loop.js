@@ -184,6 +184,8 @@ async function runChunkLoop(S, cfg, K, log = console.log)
     trace.saved_positions.push(Float32Array.from(positions.data));
     trace.scene_hat.push(await tweedie(t));
   };
+  if (S.save_initial)
+    await saveState(0, ts[0]);   // the starting state (setup-tail.js ran sample()'s setup end)
 
   for (let ci = 0; ci < S.chunk_bounds.length; ci++)
   {

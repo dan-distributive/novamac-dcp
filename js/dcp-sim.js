@@ -14,7 +14,7 @@ const http = require('http');
 const path = require('path');
 
 const DAWN = process.env.DAWN_NODE || '/Users/dandesjardins/DCP/dcp-mac-worker/build-arm64/DCP Worker.app/Contents/Resources/dawn.node';
-const MODULES = ['./jax-js-dcp', './ir-run', './chunk-loop', './host-prng', './kernel-provider', './pack-load'];
+const MODULES = ['./jax-js-dcp', './ir-run', './chunk-loop', './host-prng', './kernel-provider', './pack-load', './setup-tail'];
 
 (async () =>
 {

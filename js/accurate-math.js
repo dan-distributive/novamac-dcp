@@ -545,7 +545,8 @@ function install(RULES, jax)
   //    larger ones are hoisted to runtime arguments) and anything computed from constants alone (folded).
   // 2. Multiply-add contraction (LLVM, fp-contract on, in every fused loop): add(mul(x, y), z) -> fma(x, y, z),
   //    the first operand's product when both are products; arm: sub(z, mul(x, y)) -> fma(-x, y, z), sub(mul, z)
-  //    stays; x86 (from the complex multiply, not yet measured in general): sub(mul(x, y), z) -> fma(x, y, -z).
+  //    stays; x86 (measured on the T4: a*b+c, c+a*b, a*b-c, c-a*b all 100% FMA): sub(mul(x, y), z) ->
+  //    fma(x, y, -z), sub(z, mul) -> fma(-x, y, z), and only when the product has no other user.
   //    Off with globalThis.__novamacContract = false / __novamacDivRewrite = false.
   const prepOn = (k) => globalThis[k] !== false;
   RULES.__prepBody = (body) =>
@@ -608,10 +609,20 @@ function install(RULES, jax)
       return push({ prim: 'div', in: [A, D], out: [out], params: {} });
     }
     const x86 = xlaCpu() !== 'arm';
+    // x86 LLVM fuses a product only into its single user (measured: (p + c) * p stays plain 100%); arm
+    // contracts reused products too
+    const uses = new Map();
+    for (const e of body.eqns)
+      for (const a of e.in)
+        if (typeof a === 'string')
+          uses.set(a, (uses.get(a) || 0) + 1);
+    for (const o of body.outvars)
+      if (typeof o === 'string')
+        uses.set(o, (uses.get(o) || 0) + 1);
     const mulOf = (v) =>
     {
       const e = typeof v === 'string' ? def.get(v) : null;
-      if (!e || !f32(e.out[0]))
+      if (!e || !f32(e.out[0]) || (x86 && uses.get(v) !== 1 && globalThis.__novamacSingleUse !== false))
         return null;
       if (e.prim === 'mul')
         return { x: e.in[0], y: e.in[1], neg: false };

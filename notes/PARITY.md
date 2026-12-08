@@ -328,3 +328,12 @@ VM cost tally (round 2; g4dn.xlarge on-demand ca-central-1 ~US$0.58/h, EBS negli
   wasm (x86 rules): 7 of 12 chains diverge (seeds 1, 2, 4, 5, 6; positions up to 4.8e-3 of spread),
   440-500 s per seed, 6.0-6.7 GB RSS. Seed 1 is the known call-77 flip; the rest are new information
   (wasm seeds were never run at 32 px before). Next: forced per-kernel drift, wasm vs WebGPU.
+- 2026-12-08. Claim: x86 XLA contracts like arm. Repro: tools/x86/contract.py and contract2.py on the T4
+  (jit vs numpy plain / FMA, 65536 values each). Result: partly struck: a*b+c, c+a*b, a*b-c, c-a*b are 100%
+  FMA (left product first when both are products), but a product with any other user stays plain (100%):
+  (p+c)*p, (p+c)-(p+e), and (p+c, p) as two outputs. arm contracts reused products too. Fix: the
+  `__prepBody` contraction requires a single-use product on x86 (`__novamacSingleUse = false` reverts).
+  Forced drift, x86 recording (kernels/eq-32), wasm: chunk runner loglik median 4 -> 3 ULP (call set 1:
+  scaled median 1.70 -> 1.09), score fn and hvp unchanged within noise. WebGPU on the same recording: 1 ULP
+  median. One chunk-runner call flips an accept inside its chunk on wasm, not on WebGPU (accept_prob
+  p99 869108 eps). Remaining wasm gap is XLA's fused-kernel order (next target).

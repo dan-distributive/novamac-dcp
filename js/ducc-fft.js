@@ -876,8 +876,9 @@ function makeDucc(jax, opts)
 }
 
 /** install: RULES.fft computes fft_type 2/3 over two axes as DUCC does; other cases use jax-js's own.
- *  globalThis.__novamacDucc = false turns it off. XLA_CPU (or globalThis.__novamacXlaCpu) arm: VLEN 4,
- *  measured; x86: VLEN 8 with a 4-wide tier, assumed (AVX), not yet measured. DUCC_THREADS (or
+ *  globalThis.__novamacDucc = false turns it off; on WebGPU it runs only with __novamacDucc = true. XLA_CPU
+ *  (or globalThis.__novamacXlaCpu) arm: VLEN 4, measured; x86: VLEN 8, LLVM contraction measured on the T4
+ *  (remainder lines not modelled). DUCC_THREADS (or
  *  globalThis.__novamacDuccThreads): the core count of the machine that ran XLA, which only matters above
  *  32768 elements (128 px); default 8 on arm (the M-series recordings), 4 on x86 (the g4dn.xlarge ones). */
 function install(RULES, jax)
@@ -893,7 +894,13 @@ function install(RULES, jax)
   });
   RULES.fft = (ins, p) =>
   {
-    if (globalThis.__novamacDucc !== false && p.fft_lengths.length === 2)
+    const x0 = ins[0], dev = x0 && (x0.re || x0).device;
+    // WebGPU only on request (globalThis.__novamacDucc = true): at 128 px on the T4 it changed nothing at
+    // print precision (296250.6 / 252637.5 vs 252637.6 off; Python 296251.3 / 252638.0) for 2.3x the time
+    // and 2.2x the memory (7.7 vs 3.4 GB), from the barriers and FMA emulation
+    const gpu = (typeof dev === 'string' ? dev : jax.defaultDevice()) === 'webgpu';
+    if (globalThis.__novamacDucc !== false && (!gpu || globalThis.__novamacDucc === true) &&
+      p.fft_lengths.length === 2)
     {
       const t = String(p.fft_type), x = ins[0];
       let o = null;

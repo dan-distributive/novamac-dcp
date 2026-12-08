@@ -337,3 +337,22 @@ VM cost tally (round 2; g4dn.xlarge on-demand ca-central-1 ~US$0.58/h, EBS negli
   scaled median 1.70 -> 1.09), score fn and hvp unchanged within noise. WebGPU on the same recording: 1 ULP
   median. One chunk-runner call flips an accept inside its chunk on wasm, not on WebGPU (accept_prob
   p99 869108 eps). Remaining wasm gap is XLA's fused-kernel order (next target).
+- 2026-12-08. Claim: the DUCC FFT improves 128 px on WebGPU. Repro: T4, pack-128p rebuilt in the per-object
+  layout from kernels/replay-128p (tools/pack.py), `node live.js ../kernels/pack-128p webgpu --segment`,
+  DUCC on / off (`-r` preload setting `__novamacDucc = false`), twice each. Result: struck. On: 296250.6 /
+  252637.5 and 296250.5 / 252637.5, 182 s, 5.6-7.7 GB. Off: 296250.6 / 252637.6 both runs (= the earlier
+  VM), 78-80 s, 3.4-3.5 GB. Python 296251.3 / 252638.0. Fix: ducc-fft.js runs on WebGPU only with
+  `__novamacDucc = true`; wasm keeps it. With it off, live.js at 128 px is repeatable on this VM; the
+  pkg-live (dcp-work.js) path is not (entry above): the difference between the two paths is next.
+- 2026-12-08. Claim: Metal and Vulkan turn an unbarriered a*b+c inside a jitted kernel into a true FMA.
+  Repro: 2^18 random triples, jit(a*b+c) vs float64 reference, Mac (Metal) and T4 (Vulkan); barriered
+  inputs, a negated addend, a broadcast constant, [m,1]*[1,n], a gather input. Result: confirmed, 100% in
+  every case on both. Used for k.fma in ducc-fft.js under jit, it broke the scalar-line cases (136x136x3
+  75% rfft2): something in the full graph (likely jit CSE sharing a product between two FMAs) rounds the
+  product. Reverted; not needed now that DUCC is opt-in on WebGPU.
+- 2026-12-08. Package check, scratch novamac-dcp from this commit (DUCC opt-in on WebGPU) + jax-js 0.1.39,
+  T4 WebGPU, live data: 32 px object 7 [98747.3125, 91698.6640625] 77.9 s 2.53 GB (0.1.0: 98747.3046875,
+  same chain 2); 128 px object 2 [698377.3125, 628559.375] 99.6 s 3.46 GB and [698377.3125, 628473.875]
+  100.1 s 3.43 GB (0.1.0: the same two chain-2 values, 3.3 GB). Memory back to 0.1.0's level; ready to
+  publish as far as this round goes. The 32 px chain-1 shift is this round's rules that also run on WebGPU
+  (division, contraction order); the 32 px seeds with them match Python in 12 of 12 chains.

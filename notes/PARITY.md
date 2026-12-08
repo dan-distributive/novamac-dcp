@@ -313,3 +313,9 @@ the x86 FFT mode, WebGPU on the T4, seeds.sh and the 128 px rerun are not done a
 
 VM cost tally (round 2; g4dn.xlarge on-demand ca-central-1 ~US$0.58/h, EBS negligible):
 - i-02b7cc7d634a8e45c g4dn.xlarge (T4), SG sg-0883d32bbe946893f, up 2026-12-07 23:08 UTC, running.
+- 2026-12-08. Claim: WebGPU at 128 px is repeatable run to run on one machine (entry above). Repro: T4,
+  published novamac-dcp 0.1.0, `pkg-live.js . <people base> 128 2 3`, jax-js 0.1.38 and 0.1.39 alternated,
+  4 runs (seeds.sh sharing the VM for the first two). Result: struck for this path: chain 1 698377.3125 every
+  time, chain 2 628473.875 / 628473.8125 / 628559.3125 / 628559.3125. Same values from both jax-js versions,
+  so not the splice fix; the source of the nondeterminism (GPU scheduling, atomics, async readback order) is
+  next on the WebGPU list. jax-js 0.1.39 published 2026-12-08 (Dan's OK) after this check.

@@ -343,7 +343,19 @@ function makeRules(jax)
     },
     convert_element_type: ([x], p) => [x.dtype === p.new_dtype ? x : core.cast(x, p.new_dtype)],
     bitcast_convert_type: ([x], p) => [core.bitcast(x, p.new_dtype)],
-    stop_gradient: un((x) => x), copy: un((x) => x), copy_p: un((x) => x), optimization_barrier: (xs) => xs,
+    stop_gradient: un((x) => x), copy: un((x) => x), copy_p: un((x) => x),
+    // XLA keeps the expression on either side of an optimization_barrier apart; on WebGPU the fused kernel's
+    // relaxed math would fold TwoSum's (a + b) - a (novamac.ddsum), so float32 values go through an integer xor
+    // with a zeros buffer, which no shader compiler can see through (notes/PARITY.md, "FFT"). Identity elsewhere.
+    optimization_barrier: (xs) => xs.map((x) =>
+    {
+      const dev = typeof x.device === 'string' ? x.device : jax.defaultDevice();
+      if (dev !== 'webgpu' || x.dtype !== 'float32' || globalThis.__novamacBarrier === false)
+        return x;
+      const n = x.shape.length ? x.shape[x.shape.length - 1] : 1;
+      const z = np.zeros(x.shape.length ? [n] : [], { dtype: 'int32' });
+      return core.bitcast(np.bitwiseXor(core.bitcast(x, 'int32'), z), 'float32');
+    }),
     broadcast_in_dim: ([x], p) => [broadcastInDim(x, p.shape, p.broadcast_dimensions)],
     reshape: ([x], p) => [core.reshape(x, p.new_sizes)],
     squeeze: ([x], p, outs) => [core.reshape(x, outs[0].shape)],

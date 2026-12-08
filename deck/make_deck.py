@@ -368,6 +368,43 @@ text(s, x2 + 0.24, 5.35, 5.1, 1.4, [
 ], size=10.5, color=BODY, line=14, bullets=True)
 order.append(s._element)
 
+# 5b. Parity: what's left (2026-12-08)
+s = new_slide()
+header(s, "Parity · what's left", "Same decisions as JAX; the last digits, and why they differ")
+text(s, X0, 1.94, 5.6, 0.33, "Fixed since first publication", size=15, bold=True, color=INK)
+text(s, X0 + 0.06, 2.36, 5.5, 2.6, [
+    "Run to run: WebGPU float scatter-add used atomics, so its sum order followed thread scheduling. Now in "
+    "XLA's sequential order, every run identical, and faster (jax-js 0.1.40; upstream PR #274)",
+    "x86 CPU: XLA's FFT (DUCC), its 16-lane sum, exp and multiply-add rules read from the machine code and "
+    "reproduced: bit-exact on wasm",
+    "Division on wasm: correctly rounded, as XLA's",
+], size=11.5, color=BODY, line=15, bullets=True)
+card(s, X0, 4.55, 5.6, 1.75)
+text(s, X0 + 0.24, 4.69, 5.1, 0.3, "Accept decisions matching JAX, 12 chains", size=13, bold=True, color=INK)
+dec = [("WebGPU", "12/12", "12/12"), ("CPU fallback (wasm)", "5/12", "11/12")]
+text(s, X0 + 2.75, 5.03, 1.2, 0.25, "today", size=10, color=BODY)
+text(s, X0 + 3.85, 5.03, 1.6, 0.25, "energy fix", size=10, color=GOLD_D)
+for i, (a, b, c) in enumerate(dec):
+    y = 5.33 + i * 0.4
+    text(s, X0 + 0.24, y, 2.5, 0.3, a, size=12, color=INK)
+    text(s, X0 + 2.75, y, 1.0, 0.3, b, size=13, bold=True, color=BODY, font="JetBrains Mono")
+    text(s, X0 + 3.85, y, 1.0, 0.3, c, size=13, bold=True, color=GOLD_D, font="JetBrains Mono")
+x2 = X0 + 6.1
+text(s, x2, 1.94, 5.5, 0.33, "Still different on the GPU, and why", size=15, bold=True, color=INK)
+left = [("GPU compilers relax maths", "Metal and Vulkan fuse a*b+c and reorder sums (about 70% plain). Exact "
+                                      "steps use integer barriers; a strict mode belongs in Dawn"),
+        ("FFT", "XLA's exact FFT runs on wasm; on the GPU it doubled time and memory at 128 px for no visible gain"),
+        ("exp, log, pow, sqrt, divide", "the GPU vendor's built-ins, within 0.2 to 0.8 ε of XLA's"),
+        ("The reference moves too", "XLA's own FFT bits change with core count: one T4 type is the reference")]
+for i, (h, b) in enumerate(left):
+    y = 2.36 + i * 1.08
+    card(s, x2, y, 5.5, 0.96)
+    text(s, x2 + 0.22, y + 0.1, 5.1, 0.3, h, size=12, bold=True, color=INK)
+    text(s, x2 + 0.22, y + 0.4, 5.1, 0.55, b, size=10.5, color=BODY, line=13)
+footnote(s, 6.85, "128 px final log densities: 296250.7 / 252637.6 on WebGPU vs 296251.3 / 252638.0 in JAX (2e-6). "
+                  "Energy fix: totals kept as float32 pairs (proposed to novamac, issue #2). ε: float32 epsilon.")
+order.append(s._element)
+
 # 6. Performance
 s = new_slide()
 header(s, "Performance", "3× faster than JAX on the same GPU")
@@ -509,8 +546,8 @@ nxt = [("Production settings", "Confirm the prior and sampler configuration with
        ("Posterior statistics", "Compare posteriors over many supernovae and seeds, not only final states"),
        ("Laptops and school GPUs", "Trim host memory so one supernova fits an 8 GB machine; test on Windows "
                                    "and Mac workers"),
-       ("Last parity items", "FFT order and XLA's x86 conv and sum order; posteriors, not trajectories, "
-                             "past near-tie decisions"),
+       ("Last parity items", "GPU maths matching XLA's (FFT, divide, exp) behind switches, and the "
+                             "energy fix in novamac itself (issue #2)"),
        ("Scale", "~100,000 LSST supernovae: one slice each, spread over idle GPUs"),
        ("Reuse", "The same tools for other JAX science codes in the CanDIAPL inventory")]
 for i, (h, b) in enumerate(nxt):
@@ -520,21 +557,22 @@ order.append(s._element)
 # 12. Model (template), then backup
 s = new_slide()
 header(s, "Backup · parity ledger", "Where JAX and jax-js still differ, and by how much")
-ledger = [("Every other equation", "bit-exact with XLA", "log-likelihood kernel, wasm, XLA's inputs: pow, FMAs, sums"),
-          ("FFT", "1.8-2.2 ε", "different butterfly order; not worth reproducing"),
-          ("Division", "0.8 ε", "reciprocal multiply; exact mode is opt-in (+55% memory)"),
-          ("Conv, one sum (x86 only)", "0.7-0.9 ε", "XLA's x86 order not found; exact against Apple silicon"),
-          ("Division on Apple GPUs", "1 ULP", "Metal divides by multiplying by a reciprocal; exact on wasm"),
-          ("WebGPU run to run", "last digit", "GPU reductions are not ordered; wasm is deterministic"),
-          ("One wasm chain at 32 px", "one near-tie", "accept prob 0.95 vs 1 after float32 drift; WebGPU matches")]
+ledger = [("Every other equation", "bit-exact with XLA", "wasm, x86 and Apple: pow, exp, FFT, division, sums, FMAs"),
+          ("Conv (x86 only)", "0.9 ε", "XLA uses Eigen's GEMM; its order varies by position"),
+          ("FFT on WebGPU", "up to 5.3 ε", "jax-js's FFT; XLA's exact one is opt-in on GPU"),
+          ("Divide, sqrt on WebGPU", "0.6-0.8 ε", "the GPU divides by a reciprocal; vendor sqrt"),
+          ("exp, pow on WebGPU", "0.2-0.3 ε", "vendor built-ins; XLA's formulas run on wasm"),
+          ("GPU fusion", "~70% plain", "Metal and Vulkan fuse a*b+c; integer barriers where exact"),
+          ("Run to run", "fixed", "deterministic scatter-add, jax-js 0.1.40 (was: atomics)"),
+          ("One wasm chain at 32 px", "one near-tie", "per-term drift after the energy fix (11/12 match)")]
 for i, (a, b, c) in enumerate(ledger):
-    y = 1.95 + i * 0.55
-    card(s, X0, y, W_FULL, 0.47)
-    text(s, X0 + 0.24, y + 0.12, 3.8, 0.3, a, size=12, bold=True, color=INK)
-    text(s, X0 + 4.1, y + 0.12, 2.4, 0.3, b, size=12, bold=True, color=GOLD_D, font="JetBrains Mono")
-    text(s, X0 + 6.6, y + 0.12, 4.8, 0.3, c, size=11.5, color=BODY)
-footnote(s, 5.9, "ε: float32 epsilon of the output's scale. ULP: one step between adjacent float32 values. "
-                 "Full ledger: notes/PARITY.md in the project repository.")
+    y = 1.95 + i * 0.52
+    card(s, X0, y, W_FULL, 0.45)
+    text(s, X0 + 0.24, y + 0.11, 3.8, 0.3, a, size=12, bold=True, color=INK)
+    text(s, X0 + 4.1, y + 0.11, 2.4, 0.3, b, size=12, bold=True, color=GOLD_D, font="JetBrains Mono")
+    text(s, X0 + 6.6, y + 0.11, 4.8, 0.3, c, size=11.5, color=BODY)
+footnote(s, 6.2, "ε: float32 epsilon of the output's scale, per equation with XLA's inputs (log-likelihood kernel). "
+                 "Full ledger: notes/PARITY.md; one-page status: notes/PARITY-STATUS.md.")
 backup = s._element
 
 # reorder: title, capability, summary ..., what's next, model, backup

@@ -356,3 +356,27 @@ VM cost tally (round 2; g4dn.xlarge on-demand ca-central-1 ~US$0.58/h, EBS negli
   100.1 s 3.43 GB (0.1.0: the same two chain-2 values, 3.3 GB). Memory back to 0.1.0's level; ready to
   publish as far as this round goes. The 32 px chain-1 shift is this round's rules that also run on WebGPU
   (division, contraction order); the 32 px seeds with them match Python in 12 of 12 chains.
+- 2026-12-08. Claim: the 128 px run-to-run variation on the launcher path comes from a jax-js runtime
+  feature. Repro: T4, scratch package (6ea5d47) + jax-js 0.1.39, `pkg-live.js . <people> 128 2 3`, 3 runs
+  each with `-r` preloads: baseline; `__jaxEagerJit/__jaxEagerPrepare = false`; `__jaxJitPlan/__jaxPlanShare
+  = false`; `__jaxFastFree/FreeViews/PoolPrefer/BestFit = false`; `__jaxBatchSubmit = false`. Result: struck:
+  every group still varies (baseline chain 1 698377.1875-.375, chain 2 628473.875 / 628559.375 /
+  628926.25). New bug: with eager jit and eager prepare off, the final log density is NaN (null) on every
+  run (270 s, 6.1 GB): the non-default jit path loses or corrupts data (notes/JAXJS-BUGS.md, open).
+- 2026-12-08. Bisection of the 128 px run-to-run variation (dcp-work.js path, people pack-128 object 2,
+  seed 3, T4 WebGPU). Tools (off by default): kernel-provider.js `__novamacCallLog` (hash of every call's
+  inputs/outputs), `__novamacCallDump` (keep inputs of chosen calls), `__novamacCallRepeat = [n, k]` (rerun
+  call n k times in the live run), ir-run.js `__novamacSegCapture` (per-segment outputs). Results:
+  1. dcp-work.js with local modules varies too (not the package wrapper); live.js on the same pack without
+     seed/settings overrides is repeatable (544420.0 / 576601.8, 3 runs).
+  2. First divergence: call #2 (make_chunk_runner_single_chain, 1 step), inputs hash-identical, outputs differ.
+  3. Replayed alone in a fresh process: 30/30 identical, also with calls 0-2 in sequence and with the
+     buffer pool filled with random bits. In the live run, the same call on the same inputs: 4-5 distinct
+     output sets of 7: GPU-side, context-dependent.
+  4. Inside the call: segment 0 stable, segment 1 of 3 (the host scan; each step one jitted function) varies.
+  5. Flags, in-run repeat of call 2: `__jaxRowReduce = false` -> 1 distinct of 7 (stable). Still varies:
+     custom matmul off (TiledMatmul/MmVec/MmSplitK), bind-group cache off, fast replay off, const share off,
+     jit plan/plan share off, fast free/free views/pool prefer/best fit off, batch submit off.
+  So the DCP row-reduce kernel (jax-js-dcp/row-reduce.inc.js) is implicated. Its WGSL has no visible race
+  (barriers in uniform control flow, each tree step touches disjoint slots). Next: capture one row-reduce
+  dispatch's bound inputs in-run for a standalone repro.

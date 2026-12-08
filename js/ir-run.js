@@ -885,6 +885,9 @@ function makeInterpreter(jax, blob)
     {
       const xs = sg.ins.map(read);
       const outs = sg.scan ? hostScan(xs, sg.scan.params) : sg.fn(...xs);
+      // diagnostics, off by default: keep every segment's outputs for the caller to hash
+      if (Array.isArray(globalThis.__novamacSegCapture))
+        globalThis.__novamacSegCapture.push(outs.flatMap((o) => (o instanceof Pair ? [o.re.ref, o.im.ref] : [o.ref])));
       sg.outs.forEach((id, i) =>
       {
         if (left.get(id))

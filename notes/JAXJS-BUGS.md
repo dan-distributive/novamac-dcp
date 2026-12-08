@@ -92,3 +92,18 @@ built, a constant FLT_MAX in the same position comes back as 0, eager or jitted,
   the same line).
 - Fix: a push loop, in patches.js (committed in dcp-packages, not published) and js/jax-js-dcp.js.
   16 px x86-mode wasm then completes with Python's log densities. Published jax-js 0.1.38 still has it.
+
+## Bug 7: float32 scatter-add on WebGPU is not deterministic (upstream)
+
+- Symptom: the same sampler run gives different chains run to run on WebGPU (novamac 128 px, also 32 px);
+  in a live run the same kernel call on identical inputs gives different outputs.
+- Bisection (notes/PARITY.md): first divergent call, then every dispatch's output with fresh buffers:
+  dispatch #6943 of 14992, the Scatter routine, varies first (6 distinct of 6).
+- Cause: upstream `createScatter` adds float updates with `atomic_add_f32`, a compare-and-swap loop, so the
+  order of the float additions depends on thread scheduling.
+- Minimal repro: tools/repro/scatter-determinism.js (core.scatter, 295936 updates -> 2x128x128, 10 runs):
+  jax-js 0.1.39 gives 10 distinct results of 10 on Metal and on the T4 (81-91% identical to wasm).
+- Fix: DCP patch `scatter-det` (dcp-packages jax-js-dcp/scatter-det.inc.js): integer count, prefix sum,
+  placement, then per output a sort by update index and a sum from 0 in that order. 1 distinct of 10 and
+  100% identical to wasm's sequential result, on both. jit 2.7 -> 4.1 ms (Metal), 10.1 -> 8.8 ms (T4).
+  Old path: `globalThis.__jaxScatterAtomic = true`. Upstream candidate (not filed).

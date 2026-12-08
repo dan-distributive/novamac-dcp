@@ -312,10 +312,19 @@ the x86 FFT mode, WebGPU on the T4, seeds.sh and the 128 px rerun are not done a
   FFT with Dekker FMAs and barriers).
 
 VM cost tally (round 2; g4dn.xlarge on-demand ca-central-1 ~US$0.58/h, EBS negligible):
-- i-02b7cc7d634a8e45c g4dn.xlarge (T4), SG sg-0883d32bbe946893f, up 2026-12-07 23:08 UTC, running.
+- i-02b7cc7d634a8e45c g4dn.xlarge (T4), SG sg-0883d32bbe946893f, up 2026-12-07 23:08 UTC, running; idle
+  01:03-01:15 UTC 2026-12-08 (session stopped by a rate limit).
 - 2026-12-08. Claim: WebGPU at 128 px is repeatable run to run on one machine (entry above). Repro: T4,
   published novamac-dcp 0.1.0, `pkg-live.js . <people base> 128 2 3`, jax-js 0.1.38 and 0.1.39 alternated,
   4 runs (seeds.sh sharing the VM for the first two). Result: struck for this path: chain 1 698377.3125 every
   time, chain 2 628473.875 / 628473.8125 / 628559.3125 / 628559.3125. Same values from both jax-js versions,
   so not the splice fix; the source of the nondeterminism (GPU scheduling, atomics, async readback order) is
   next on the WebGPU list. jax-js 0.1.39 published 2026-12-08 (Dan's OK) after this check.
+- 2026-12-08. Claim: this round changes no published WebGPU seed result. Repro: T4, `SIZE=32 DEVS="webgpu
+  wasm" bash tools/seeds.sh 1 2 3 4 5 6` at a745b79's code (notes/par/seeds-32-round2.txt). Result:
+  confirmed for WebGPU: all 12 chains equal Python (seed 4 chain 2 js 218942.7 vs 218942.6 printed;
+  positions 1.8e-6 to 1.2e-5 of spread, as published). Python on this VM printed seed 2 chain 2 228615.4
+  where the published table has 228615.3: the XLA reference itself moved by a last digit between VMs.
+  wasm (x86 rules): 7 of 12 chains diverge (seeds 1, 2, 4, 5, 6; positions up to 4.8e-3 of spread),
+  440-500 s per seed, 6.0-6.7 GB RSS. Seed 1 is the known call-77 flip; the rest are new information
+  (wasm seeds were never run at 32 px before). Next: forced per-kernel drift, wasm vs WebGPU.

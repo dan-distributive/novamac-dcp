@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>novamac on DCP: parity with JAX, December 2026</title>
+<style>
+  @page { size: Letter landscape; margin: 0.55in 0.6in; }
+  :root { --ink: #1d2330; --body: #3b4352; --muted: #6b7385; --gold: #9a6b12; --ok: #1f7a4d; --warn: #a35a00;
+          --open: #7a3b9a; --line: #e3e6eb; --card: #fafaf7; }
+  body { font: 10.5pt/1.4 "Inter", -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--body); margin: 0; }
+  .kicker { font: 600 8.5pt/1 "JetBrains Mono", Menlo, monospace; letter-spacing: .08em; color: var(--gold);
+            text-transform: uppercase; margin: 0 0 6px; }
+  h1 { font-size: 20pt; line-height: 1.15; color: var(--ink); margin: 0 0 4px; }
+  .dek { color: var(--muted); margin: 0 0 14px; font-size: 10.5pt; }
+  .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 16px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  .stat b { display: block; font: 700 15pt/1.1 "JetBrains Mono", Menlo, monospace; color: var(--ink); }
+  .stat span { font-size: 8.8pt; color: var(--muted); }
+  h2 { font-size: 11.5pt; color: var(--ink); margin: 14px 0 6px; display: flex; align-items: center; gap: 8px; }
+  h2 .pill { font: 600 7.5pt/1 Inter, sans-serif; text-transform: uppercase; letter-spacing: .06em; color: #fff;
+             padding: 3px 7px; border-radius: 999px; }
+  .fixed { background: var(--ok); } .inhand { background: var(--warn); } .gpu { background: var(--open); }
+  .cant { background: #6b7385; }
+  table { width: 100%; border-collapse: collapse; font-size: 9.3pt; page-break-inside: avoid; }
+  th { text-align: left; font-weight: 600; color: var(--ink); background: #f0f1ee; padding: 5px 8px;
+       border-bottom: 1px solid var(--line); }
+  td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { color: var(--ink); font-weight: 600; width: 19%; }
+  td.num { font-family: "JetBrains Mono", Menlo, monospace; font-size: 8.8pt; white-space: nowrap; }
+  .section { page-break-inside: avoid; }
+  .note { font-size: 8.6pt; color: var(--muted); margin-top: 12px; line-height: 1.45; }
+  .assess { margin: 0 0 6px; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--gold);
+            border-radius: 6px; padding: 10px 14px; page-break-inside: avoid; }
+  .assess h3 { margin: 0 0 4px; font-size: 11pt; color: var(--ink); }
+  .assess p { margin: 4px 0; }
+</style>
+</head>
+<body>
+<p class="kicker">CanDIAPL case study · novamac on DCP · parity status · 8 December 2026</p>
+<h1>novamac on WebGPU: the same science as JAX, down to the last digits</h1>
+<p class="dek">Remaining differences between the JavaScript/WebGPU port and JAX/XLA, their causes, and what has been done about each. Reference: JAX 0.12.1 on CPU, one pinned T4 VM type (g4dn.xlarge).</p>
+
+<div class="summary">
+  <div class="stat"><b>12 / 12</b><span>WebGPU chains whose accept/reject decisions match JAX (32 px, seeds 1 to 6)</span></div>
+  <div class="stat"><b>1e-5</b><span>largest final-position difference, as a fraction of each chain's posterior spread</span></div>
+  <div class="stat"><b>2e-6</b><span>relative difference in final log density at 128 px</span></div>
+  <div class="stat"><b>3 / 3</b><span>identical repeat runs on the same GPU at 32 and 128 px (since jax-js 0.1.40)</span></div>
+</div>
+
+<div class="assess">
+<h3>Assessment: does any of this affect the science?</h3>
+<p>No. Every remaining difference is at the level of float32 rounding, the same order as the differences between JAX on one machine and JAX on another. Against a float64 reference, the port's positions, prior and scores carry the same error as XLA's own. The posterior, which is the scientific result, is the same: final positions agree to within 1e-5 of the posterior spread, far below the Monte Carlo error of any estimate drawn from it.</p>
+<p>Two things are not rounding and were treated as bugs: the WebGPU run-to-run variation (fixed in 0.1.40) and the Apple GPU scatter failure (fix in 0.1.41). Near-tie decisions on long runs send a chain down a different path to the same posterior, as they would between two JAX machines; the energy-difference change proposed to novamac makes those decisions agree almost everywhere.</p>
+</div>
+
+<div class="section">
+<h2><span class="pill fixed">Fixed</span> Differences closed</h2>
+<table>
+<tr><th>Difference</th><th>Was</th><th>Cause</th><th>Fix</th></tr>
+<tr><td>Run-to-run variation (WebGPU)</td><td class="num">3 values for one chain</td><td>Float scatter-add used atomic adds: the order followed GPU thread scheduling</td><td>Deterministic scatter-add in XLA's sequential order (jax-js 0.1.40; upstream PR #274)</td></tr>
+<tr><td>pow (wasm)</td><td class="num">76.7% bit-exact</td><td>float32 formula; XLA uses libm</td><td>Computed in float64: 99.4% bit-exact, max 1 ULP</td></tr>
+<tr><td>Subnormal numbers (wasm)</td><td class="num">exp off 8.4M ULP</td><td>XLA flushes subnormals to zero</td><td>Flushed the same way: 1 ULP</td></tr>
+<tr><td>FFT (wasm)</td><td class="num">1.8 to 2.2 ε</td><td>Different algorithm and order</td><td>XLA's DUCC FFT reproduced bit for bit</td></tr>
+<tr><td>Division (wasm)</td><td class="num">0.8 ε</td><td>Divide by reciprocal</td><td>float64 division, correctly rounded</td></tr>
+<tr><td>x86 sum, exp, multiply-adds (wasm)</td><td class="num">0.4 to 0.7 ε</td><td>XLA's x86 code: 16-lane Kahan sums, fused Cephes exp, single-use FMA rule</td><td>Read from XLA's machine code and reproduced</td></tr>
+<tr><td>Complex multiply, conv on Arm (wasm)</td><td class="num">0.7 to 0.9 ε</td><td>XLA's multiply-add order</td><td>Emulated: 0 ε</td></tr>
+</table>
+</div>
+
+<div class="section">
+<h2><span class="pill inhand">Open, fix in hand</span> Being shipped or proposed</h2>
+<table>
+<tr><th>Difference</th><th>Size</th><th>Cause</th><th>Status</th></tr>
+<tr><td>Apple GPUs: one scatter computes nothing (a bug, not parity)</td><td class="num">wrong results on Macs</td><td>0.1.40's scatter-add needs 11 storage buffers; Metal allows 10</td><td>jax-js 0.1.41: 7 buffers plus a fallback; checked on Metal, T4 checks pending, then publish. PR #274 checked for the same flaw</td></tr>
+<tr><td>Near-tie accept decisions</td><td class="num">wasm: 7 of 12 chains part</td><td>Accept test subtracts two float32 totals near 2.2e5, which resolve only 1/64 nat</td><td>Totals kept as float32 pairs: wasm 5/12 to 11/12 matching, posterior unchanged, +8% in JAX. Proposed upstream: novamac issue #2</td></tr>
+</table>
+</div>
+
+<div class="section">
+<h2><span class="pill gpu">Open on the GPU</span> Rounding-level differences on WebGPU</h2>
+<table>
+<tr><th>Difference</th><th>Size</th><th>Cause</th><th>Status</th></tr>
+<tr><td>GPU compilers relax maths</td><td class="num">~70% of a*b+c plain</td><td>Metal and Vulkan fuse multiply-adds and reorder sums</td><td>Integer barriers where exactness is needed; a strict-math mode belongs in Dawn (draft)</td></tr>
+<tr><td>FFT</td><td class="num">up to 5.3 ε</td><td>jax-js's own FFT on the GPU</td><td>Exact version exists; +60% memory at 32 px, 2x at 128 px, no visible gain; off by default</td></tr>
+<tr><td>Division, sqrt</td><td class="num">0.6 to 0.8 ε</td><td>GPU divides by a reciprocal; vendor sqrt</td><td>Exact GPU versions possible at a speed cost; not built</td></tr>
+<tr><td>exp, pow</td><td class="num">0.2 to 0.3 ε</td><td>Vendor built-ins, not XLA's formulas</td><td>XLA's formulas could go into the shaders; not built</td></tr>
+<tr><td>Summation order</td><td class="num">small</td><td>GPU workgroup trees vs XLA's lane order</td><td>XLA's sum rules apply on wasm only</td></tr>
+</table>
+</div>
+
+<div class="section">
+<h2><span class="pill cant">Cannot fully close</span> Limits of comparing two compilers</h2>
+<table>
+<tr><th>Difference</th><th>Size</th><th>Cause</th><th>Note</th></tr>
+<tr><td>Conv on x86</td><td class="num">0.9 ε</td><td>XLA uses Eigen's matrix multiply; its summation order depends on position in the image</td><td>Exact against XLA on Apple silicon</td></tr>
+<tr><td>The reference moves</td><td class="num">last printed digit</td><td>XLA's own FFT bits change with core count and SIMD width</td><td>One VM type is pinned as the reference for bit-level claims</td></tr>
+<tr><td>One remaining wasm chain</td><td class="num">1 of 12</td><td>Per-term and gradient drift after the energy fix</td><td>Different path, same posterior</td></tr>
+</table>
+</div>
+
+
+
+<p class="note">ε: float32 epsilon at the output's scale, measured per equation with XLA's own inputs forced (log-likelihood kernel). ULP: one step between adjacent float32 values. 32 px breakdown on the T4 with Python's inputs forced: whole-kernel log density within 2 to 5 ε at the 99th percentile, single-step accept probabilities 100% exact. Full ledger with every repro: notes/PARITY.md; one-page status: notes/PARITY-STATUS.md (github.com/dan-distributive/novamac-dcp).</p>
+</body>
+</html>

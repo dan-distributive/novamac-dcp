@@ -432,8 +432,7 @@ commit `4af1cb9`.
 Both settings produced identical final positions and log densities
 (296251.1 and 252637.7). All 75 PTX operation checks passed on that revision.
 The extra elementwise work computes the convolution input for reuse. The
-patch also runs on WebGPU through the shared compiler. WebGPU speedup and
-sampler wall-time savings remain unmeasured.
+patch also runs on WebGPU through the shared compiler.
 
 To repeat the timing, check out `4af1cb9` in a separate worktree, build its
 PTX addon and use the same `replay-t1000-128` recording. Warm the backend's
@@ -445,3 +444,26 @@ for mode in 0 short; do
     node --max-old-space-size=16000 js/live.js kernels/replay-t1000-128 ptx --segment
 done
 ```
+
+### Local WebGPU measurements
+
+The benchmark used object 0 from the local `pack-t1000-128` recording
+(128 px, two chains, 80 steps) on a Quadro T1000 Max-Q with Dawn 0.6.2,
+Vulkan, and NVIDIA driver 595.99.02.
+The runs used PR commit `df29caa`, Node 24.23.0, segmented execution,
+and `ACCURATE_MATH=1`. Each of four fresh processes ran the sampler twice
+with the same initial state and a shared provider within that process.
+Process order was reuse off, on, on, off (`JAX_CONV_REUSE=0` or `short`).
+Timings cover `runSample` wall time.
+
+| Sampler wall time | Reuse off, seconds | Reuse on, seconds | Mean change |
+|---|---:|---:|---:|
+| Fresh process | 135.0, 226.0 | 153.9, 130.2 | 180.5 → 142.1 s (-21.3%) |
+| Warmed process | 128.4, 171.0 | 118.0, 159.5 | 149.7 → 138.8 s (-7.3%) |
+
+The warmed run was 8.1% faster with reuse in the first pair and 6.7% faster
+in the reversed-order pair. The fresh-process comparison reversed direction.
+With two timings per mode and substantial run-to-run variation, the warmed
+improvement is provisional and the fresh-process effect is inconclusive.
+Final positions were byte-identical and the recorded log-density, step-size,
+curvature-probe, and re-noise summaries matched across all eight runs.

@@ -1356,6 +1356,36 @@ function createFft(device, type, params) {
   const workgroupSize = Math.min(256, findPow2(0, device.limits.maxComputeWorkgroupSizeX));
   const maxFactor = Math.max(1, ...params.factors);
   const angleScale = params.inverse ? "6.283185307179586" : "-6.283185307179586";
+  /* fft-unroll: one switch case per distinct radix, the butterfly unrolled, its DFT matrix as f32 literals rounded
+     from float64 (quarter turns exact) instead of radix^2 sin/cos pairs per butterfly in f32 (n = 136 = 4 x 2 x 17:
+     the radix-17 pass did 306 sin/cos pairs per 17 outputs). The j-dependent twiddles are still sin/cos, as before.
+     Off: globalThis.__jaxFftUnroll = false */
+  const fftLit = (sign, m, r) => {
+    const q4 = (4 * m) % r === 0 ? ((4 * m) / r) % 4 : -1;
+    const c = q4 >= 0 ? [1, 0, -1, 0][q4] : Math.cos((2 * Math.PI * m) / r);
+    const s = q4 >= 0 ? sign * [0, 1, 0, -1][q4] : sign * Math.sin((2 * Math.PI * m) / r);
+    return [wgslF32(c), wgslF32(s)];
+  };
+  const unrolled = globalThis.__jaxFftUnroll === false ? "" : [...new Set(params.factors)].filter((r) => r > 1 && r <= 32).map((r) => {
+    const sign = params.inverse ? 1 : -1, L = [];
+    L.push(`  case ${r}u: {`);
+    for (let q = 0; q < r; q++) {
+      L.push(`    let x${q}r = f32(output_real[start + ${q}u * fft_params.prev]); let x${q}i = f32(output_imag[start + ${q}u * fft_params.prev]);`);
+      if (q === 0) { L.push("    let y0r = x0r; let y0i = x0i;"); continue; }
+      L.push(`    let a${q} = ${angleScale} * f32(${q}u * j) / f32(span); let c${q} = cos(a${q}); let s${q} = sin(a${q});`);
+      L.push(`    let y${q}r = x${q}r * c${q} - x${q}i * s${q}; let y${q}i = x${q}r * s${q} + x${q}i * c${q};`);
+    }
+    for (let p = 0; p < r; p++) {
+      L.push("    {", "      var sr = 0.0; var si = 0.0;");
+      for (let q = 0; q < r; q++) {
+        const [c, sn] = fftLit(sign, (q * p) % r, r);
+        L.push(`      sr += y${q}r * ${c} - y${q}i * ${sn}; si += y${q}r * ${sn} + y${q}i * ${c};`);
+      }
+      L.push(`      output_real[start + ${p}u * fft_params.prev] = ${ty}(sr * scale); output_imag[start + ${p}u * fft_params.prev] = ${ty}(si * scale);`, "    }");
+    }
+    L.push("  }");
+    return L.join("\n");
+  }).join("\n");
   const digitReversal = params.factors.map((factor) => `
   digit = remaining % ${factor}u;
   remaining = remaining / ${factor}u;
@@ -1417,6 +1447,9 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
   let start = batch * ${n}u + group * span + j;
   let scale = select(1.0, 1.0 / f32(${n}u), fft_params.normalize != 0u);
 
+  switch fft_params.radix {
+${unrolled}
+  default: {
   var scratch_real: array<f32, ${maxFactor}>;
   var scratch_imag: array<f32, ${maxFactor}>;
 
@@ -1446,6 +1479,8 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let idx = start + p * fft_params.prev;
     output_real[idx] = ${ty}(sum_real * scale);
     output_imag[idx] = ${ty}(sum_imag * scale);
+  }
+  }
   }
 }
 `.trim();
@@ -1949,6 +1984,7 @@ function dcpMatmulSpec(kernel) {
   if (n < 3 || shape[n - 1] !== re.size) return dcpNo(7);
   const expectedSrc = [...unravelAlu(shape.slice(0, -1), AluVar.gidx), AluVar.ridx].map((x) => x.simplify());
   const side = new Map();
+  let general = null;
   for (const g of gvs) {
     /* the last view is the logical [..., m, n, k] one; earlier views remap its flat index into memory */
     const v = last(g);
@@ -1957,7 +1993,11 @@ function dcpMatmulSpec(kernel) {
     const full = (d) => !v.mask || (v.mask[d][0] === 0 && v.mask[d][1] === shape[d]);
     const a = st[n - 2] === 0 && full(n - 2), b = st[n - 3] === 0 && full(n - 3);
     side.set(g, a && b ? "both" : a ? "A" : b ? "B" : null);
-    if (!side.get(g)) return dcpNo(9);
+    if (!side.get(g)) general = true;
+  }
+  if (general) {
+    general = globalThis.__jaxTiledConv !== false && dcpGeneralSides(gvs, shape, side);
+    if (!general) return dcpNo(9);
   }
   /* no gidx/ridx outside the inputs' own index expressions (iota, masks built from indices) */
   const bare = kernel.exp.rewrite((e) => (e.op === "GlobalView" ? AluExp.const(e.dtype, 0) : void 0));
@@ -1977,12 +2017,13 @@ function dcpMatmulSpec(kernel) {
     (s === "B" ? fb : fa).push(f);
   }
   if (!fb.length || !fa.some((f) => sideOf(f) === "A")) return dcpNo(12);
-  const M = shape[n - 3], N = shape[n - 2], K = shape[n - 1];
+  const sz = (ds) => ds.reduce((p, d) => p * shape[d], 1);
+  const M = general ? sz(general.mDims) : shape[n - 3], N = general ? sz(general.nDims) : shape[n - 2], K = shape[n - 1];
   if (M * N < 4096 || K < 16) return dcpNo(13);
   const mul = (fs) => fs.reduce((x, y) => AluExp.mul(x, y));
   const describe = (fs) => {
     const e = mul(fs);
-    if (e.op === "GlobalView" && e.arg[1].views.length === 1 && !e.arg[1].views[0].mask && e.arg[1].views[0].strides.every((x) => x >= 0)) {
+    if (!general && e.op === "GlobalView" && e.arg[1].views.length === 1 && !e.arg[1].views[0].mask && e.arg[1].views[0].strides.every((x) => x >= 0)) {
       const v = e.arg[1].views[0];
       return { direct: true, gid: e.arg[0], strides: v.strides, offset: v.offset, kFast: v.strides[n - 1] === 1 };
     }
@@ -1990,7 +2031,64 @@ function dcpMatmulSpec(kernel) {
     return { direct: false, exp: e, kFast: last(g).strides[n - 1] === 1 };
   };
   const isAcc = epi.op === "Variable" && epi.arg === "acc";
+  if (general) return { M, N, K, batch: general.bDims.map((d) => shape[d]), general, A: describe(fa), B: describe(fb), epi: isAcc ? null : epi };
   return { M, N, K, batch: shape.slice(0, n - 3), A: describe(fa), B: describe(fb), epi: isAcc ? null : epi };
+}
+/* tiled-conv load order: consecutive threads stage consecutive k when that walks memory with stride 1 more often
+   than consecutive rows do. The logical view's k stride says nothing about an im2col side (its k is (c, ky, kx));
+   the gather's real addresses do: sampled at interior points. 3x3 conv on the T1000: weights k-major, im2col
+   n-major, 5-25% faster than both k-major */
+function dcpKFast(e, P, K, NB, fallback) {
+  const idx = e.collect((x) => x.op === "GlobalIndex").map((x) => x.src[0]);
+  if (!idx.length) return fallback;
+  let sk = 0, si = 0;
+  try {
+    for (let t = 1; t < 32; t++) {
+      const c = { pb: (t * 5) % NB, pi: (t * 7919) % (P - 1), pk: (t * 7907) % (K - 1) };
+      for (const ix of idx) {
+        const a = ix.evaluate(c);
+        if (Math.abs(ix.evaluate({ ...c, pk: c.pk + 1 }) - a) <= 1) sk++;
+        if (Math.abs(ix.evaluate({ ...c, pi: c.pi + 1 }) - a) <= 1) si++;
+      }
+    }
+  } catch { return fallback; }
+  return sk === si ? fallback : sk > si;
+}
+/* tiled-conv: a convolution (forward, input gradient or weight gradient) is a contraction too, but its output axes
+   are interleaved ([b, o, h, w]: the input side varies along b, h, w and the weights along o), so the [..., m, n, k]
+   test above fails. Implicit GEMM: split the output axes into the batch axes (every input varies along them) and two
+   connected groups, M (the A side) and N (the B side, the group holding the output's stride-1 axis so writes stay
+   coalesced). Both sides are staged through the prologue path (the im2col gather, padding masks included, is
+   jax-js's own index expression, evaluated once per tile element instead of once per multiply-add). Products
+   commute exactly, so each output's sum is the same fma chain in k order as for any other tiled contraction.
+   Off: globalThis.__jaxTiledConv = false */
+function dcpGeneralSides(gvs, shape, side) {
+  const n = shape.length, last = (g) => g.arg[1].views[g.arg[1].views.length - 1];
+  const dims = [...Array(n - 1).keys()].filter((d) => shape[d] > 1);
+  const nz = new Map();
+  for (const g of gvs) {
+    const v = last(g);
+    const full = (d) => !v.mask || (v.mask[d][0] === 0 && v.mask[d][1] === shape[d]);
+    nz.set(g, new Set(dims.filter((d) => !(v.strides[d] === 0 && full(d)))));
+  }
+  const bDims = dims.filter((d) => gvs.every((g) => nz.get(g).has(d)));
+  const rest = dims.filter((d) => !bDims.includes(d));
+  /* union-find over the non-batch axes: two axes read by the same input are on the same side */
+  const parent = new Map(rest.map((d) => [d, d]));
+  const find = (d) => (parent.get(d) === d ? d : find(parent.get(d)));
+  for (const g of gvs) {
+    const ds = rest.filter((d) => nz.get(g).has(d));
+    for (const d of ds.slice(1)) parent.set(find(d), find(ds[0]));
+  }
+  const roots = [...new Set(rest.map(find))];
+  if (roots.length !== 2) return null;
+  const nRoot = find(rest[rest.length - 1]);
+  const nDims = rest.filter((d) => find(d) === nRoot), mDims = rest.filter((d) => find(d) !== nRoot);
+  for (const g of gvs) {
+    const ds = rest.filter((d) => nz.get(g).has(d));
+    side.set(g, ds.length === 0 ? "both" : find(ds[0]) === nRoot ? "B" : "A");
+  }
+  return { bDims, mDims, nDims, shape: shape.slice(0, -1) };
 }
 function dcpTiledMatmulSource(device, kernel, mm) {
   const { M, N, K, batch, A, B, epi } = mm;
@@ -2020,7 +2118,7 @@ function dcpTiledMatmulSource(device, kernel, mm) {
     uni.push(u);
     return u;
   };
-  const inline = globalThis.__jaxMmUniform === false;
+  const inline = globalThis.__jaxMmUniform === false || (!!mm.general && globalThis.__jaxConvUniform !== true);
   const Uu = (value) => (inline ? `${value}u` : `uniforms.${U(value).name}`);
   const inlineS = inline || globalThis.__jaxMmUniformStrides === false;
   const Us = (value) => (inlineS ? `${value}u` : Uu(value));
@@ -2033,15 +2131,41 @@ function dcpTiledMatmulSource(device, kernel, mm) {
   const pro = {};
   const sp = (nm, n) => AluExp.special("int32", nm, n), c32 = (v) => AluExp.const("int32", v);
   const pbM = AluExp.mul(sp("pb", NB), c32(M));
+  /* general (tiled-conv) layout: output axes in any order; flat output index = sum of coordinate x row-major stride */
+  const gen = mm.general;
+  const ostr = gen && gen.shape.map((_, d) => gen.shape.slice(d + 1).reduce((a, b) => a * b, 1));
+  const flatOf = (parts) => {
+    let e = c32(0);
+    for (const [dims, v] of parts) {
+      const cs = dims.length === 1 ? [v] : unravelAlu(dims.map((d) => gen.shape[d]), v);
+      dims.forEach((d, i) => { e = AluExp.add(e, AluExp.mul(cs[i], c32(ostr[d]))); });
+    }
+    return e;
+  };
+  const offWgsl = (v, dims) => {
+    if (!dims.length) return "0u";
+    let p = 1;
+    const terms = [];
+    for (let i = dims.length - 1; i >= 0; i--) {
+      const s = gen.shape[dims[i]];
+      terms.push(`${i === 0 ? (p === 1 ? v : `(${v} / ${p}u)`) : p === 1 ? `(${v} % ${s}u)` : `((${v} / ${p}u) % ${s}u)`} * ${ostr[dims[i]]}u`);
+      p *= s;
+    }
+    return terms.join(" + ");
+  };
   for (const [name, s] of [["A", A], ["B", B]]) {
     if (s.direct) continue;
-    const pg = name === "A" ? AluExp.mul(AluExp.add(pbM, sp("pi", M)), c32(N)) : AluExp.add(AluExp.mul(pbM, c32(N)), sp("pi", N));
-    pro[name] = lift(s.exp.substitute({ gidx: pg, ridx: sp("pk", K) }).rewriteGlobalViews().simplify());
+    const pg = gen ? flatOf([[gen.bDims, sp("pb", NB)], [name === "A" ? gen.mDims : gen.nDims, sp("pi", name === "A" ? M : N)]]) :
+      name === "A" ? AluExp.mul(AluExp.add(pbM, sp("pi", M)), c32(N)) : AluExp.add(AluExp.mul(pbM, c32(N)), sp("pi", N));
+    const pe = s.exp.substitute({ gidx: pg, ridx: sp("pk", K) }).rewriteGlobalViews().simplify();
+    if (gen) s.kFast = dcpKFast(pe, name === "A" ? M : N, K, NB, s.kFast);
+    pro[name] = lift(pe);
   }
   /* epilogue: elementwise maths on the sum (e.g. + residual), gidx = flat output index */
   if (epi) pro.E = lift(epi.substitute({ gidx: AluExp.variable("int32", "pg"), acc: AluExp.variable("float32", "pacc") }).rewriteGlobalViews().simplify());
   const nd = nb + 3;
   const uM = Uu(M), uN = Uu(N), uK = globalThis.__jaxMmUniformK === false ? `${K}u` : Uu(K), uTN = Uu(TN), uTM = Uu(TM), uTotal = Uu(total), uGX = Uu(gridX), uMN = Uu(M * N);
+  const oIdx = gen ? "offC + dcpOffM(m) + dcpOffN(n)" : `offC + m * ${uN} + n`;
   const uOffA = Us(A.direct ? A.offset : 0), uOffB = Us(B.direct ? B.offset : 0);
   const uAm = A.direct ? Us(A.strides[nd - 3]) : "", uAk = A.direct ? Us(A.strides[nd - 1]) : "";
   const uBk = B.direct ? Us(B.strides[nd - 1]) : "", uBn = B.direct ? Us(B.strides[nd - 2]) : "";
@@ -2084,11 +2208,12 @@ function dcpTiledMatmulSource(device, kernel, mm) {
     gen.countReferences(e);
     wb.emit(`return ${strip1(gen.run(e))};`, wb.popIndent, "}");
   }
+  if (gen) wb.emit("", `fn dcpOffM(v : u32) -> u32 { return ${offWgsl("v", gen.mDims)}; }`, `fn dcpOffN(v : u32) -> u32 { return ${offWgsl("v", gen.nDims)}; }`);
   wb.emit("", "@compute @workgroup_size(256)");
   wb.emit("fn main(@builtin(workgroup_id) wg : vec3<u32>, @builtin(local_invocation_index) li : u32) {", wb.pushIndent);
   wb.emit(`let wid = wg.y * ${uGX} + wg.x;`, `if (wid >= ${uTotal}) { return; }`);
   wb.emit(`let tn = wid % ${uTN};`, `let tm = (wid / ${uTN}) % ${uTM};`, `let bflat = wid / (${uTN} * ${uTM});`, "var bt = bflat;");
-  wb.emit(`var offA = ${uOffA};`, `var offB = ${uOffB};`, `let offC = bflat * ${uMN};`);
+  wb.emit(`var offA = ${uOffA};`, `var offB = ${uOffB};`, gen ? `let offC = ${offWgsl("bflat", gen.bDims)};` : `let offC = bflat * ${uMN};`);
   for (let d = nb - 1; d >= 0; d--) {
     const [size, sa, sb] = uBatch[d];
     wb.emit(`{ let i = bt % ${size}; bt = bt / ${size}; offA += i * ${sa}; offB += i * ${sb}; }`);
@@ -2135,7 +2260,7 @@ function dcpTiledMatmulSource(device, kernel, mm) {
     wb.emit(wb.popIndent, "}", "workgroupBarrier();", wb.popIndent, "}");
     for (let i = 0; i < 4; i++) wb.emit(`As[ks * 256u + (sy + ${4 * i}u) * 16u + tx] = acc[${i}];`);
     wb.emit("workgroupBarrier();", "{ let s = As[li] + As[256u + li] + As[512u + li] + As[768u + li];",
-      `  let m = tm * 16u + ty; let n = tn * 16u + tx; if (m < ${uM} && n < ${uN}) { let o = offC + m * ${uN} + n; result[o] = ${epi ? "proE(i32(o), s)" : "s"}; } }`);
+      `  let m = tm * 16u + ty; let n = tn * 16u + tx; if (m < ${uM} && n < ${uN}) { let o = ${oIdx}; result[o] = ${epi ? "proE(i32(o), s)" : "s"}; } }`);
     wb.emit(wb.popIndent, "}");
     return { code: wb.toString(), numInputs: nargs, numOutputs: 1, hasUniform: uni.length > 0, passes: [{ grid: [gridX, gridY], uniform: uni.length ? uniformsData(uni) : void 0 }] };
   }
@@ -2165,7 +2290,7 @@ function dcpTiledMatmulSource(device, kernel, mm) {
       const col = v4 ? `${64 * (j >> 2)}u + tx * 4u + ${j & 3}u` : `tx + ${16 * j}u`;
       const av = v4 ? `acc[${2 * i + (j >> 2)}][${j & 3}]` : `acc[${i * RN + j}]`;
       const row = a4 ? `${64 * (i >> 2)}u + ty * 4u + ${i & 3}u` : `ty + ${16 * i}u`;
-      wb.emit(`{ let m = tm * ${BM}u + ${row}; let n = tn * ${BN}u + ${col}; if (m < ${uM} && n < ${uN}) { let o = offC + m * ${uN} + n; result[o] = ${epi ? `proE(i32(o), ${av})` : av}; } }`);
+      wb.emit(`{ let m = tm * ${BM}u + ${row}; let n = tn * ${BN}u + ${col}; if (m < ${uM} && n < ${uN}) { let o = ${oIdx}; result[o] = ${epi ? `proE(i32(o), ${av})` : av}; } }`);
     }
   wb.emit(wb.popIndent, "}");
   return { code: wb.toString(), numInputs: nargs, numOutputs: 1, hasUniform: uni.length > 0, passes: [{ grid: [gridX, gridY], uniform: uni.length ? uniformsData(uni) : void 0 }] };

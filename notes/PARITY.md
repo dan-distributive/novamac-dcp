@@ -312,8 +312,9 @@ the x86 FFT mode, WebGPU on the T4, seeds.sh and the 128 px rerun are not done a
   FFT with Dekker FMAs and barriers).
 
 VM cost tally (round 2; g4dn.xlarge on-demand ca-central-1 ~US$0.58/h, EBS negligible):
-- i-02b7cc7d634a8e45c g4dn.xlarge (T4), SG sg-0883d32bbe946893f, up 2026-12-07 23:08 UTC, running; idle
-  01:03-01:15 UTC 2026-12-08 (session stopped by a rate limit).
+- i-02b7cc7d634a8e45c g4dn.xlarge (T4), SG sg-0883d32bbe946893f, up 2026-12-07 23:08 UTC, terminated with its
+  SG 2026-12-08 ~12:00 UTC (confirmed by describe calls): ~12.9 h, ~US$7.50. Idle 01:03-01:15 and again for
+  several hours during a second rate-limit stop before termination.
 - 2026-12-08. Claim: WebGPU at 128 px is repeatable run to run on one machine (entry above). Repro: T4,
   published novamac-dcp 0.1.0, `pkg-live.js . <people base> 128 2 3`, jax-js 0.1.38 and 0.1.39 alternated,
   4 runs (seeds.sh sharing the VM for the first two). Result: struck for this path: chain 1 698377.3125 every
@@ -392,3 +393,19 @@ VM cost tally (round 2; g4dn.xlarge on-demand ca-central-1 ~US$0.58/h, EBS negli
   ../kernels/pack-128p webgpu --segment` twice. Result: confirmed: 12/12 chains equal Python's final log
   densities, positions 2.1e-6 to 1.2e-5 of the spread, 42-43 s per seed; 128 px 296250.7 / 252637.6 both
   runs (Python 296251.3 / 252638.0; was 296250.6 / 252637.6), 82-83 s, 3.37 GB.
+- 2026-12-08. Claim: double-float energy totals make accept decisions match across platforms. Repro: local
+  novamac branch dd-energy (notes/upstream-drafts/novamac-dd-energy.patch; novamac/ddsum.py TwoSum behind
+  lax.optimization_barrier, which the port maps to the integer xor barrier on WebGPU), NOVAMAC_DD_ENERGY=1;
+  g4dn.2xlarge T4 (8 vCPU, the reference machine for this comparison), `SIZE=32 DEVS="webgpu wasm"
+  TAG=dd|base bash tools/seeds.sh 1 2 3 4 5 6` run side by side (notes/par/seeds-32-dd.txt, -base.txt).
+  Result: partly confirmed. Decisions matching Python, 12 chains: WebGPU 12/12 both; wasm 5/12 -> 11/12
+  (seed 3 chain 2 still flips). Python's chains with and without the change end at the same log density on
+  all 12 (no posterior change on these seeds). Cost: Python 238-246 s vs 203-233 s per seed (~+8%, both
+  runs sharing the VM); port unchanged (wasm 429-455 s either way, WebGPU 42-64 s). 16 px forced drift:
+  log alpha js vs JAX 48 -> 42 ULP median, i.e. at the kernel level the per-term and leapfrog-gradient
+  differences dominate; the sums' ~ulp(total) noise (0.016 nat at 2e5) is what the change removes, and
+  that is what was flipping most chains. vs a float64 replay (REPLAY_REF64, which also integrates the
+  trajectory in float64) the scene log alpha error is 1.7e-3 -> 1.4e-3 nat median: that reference is not
+  the right yardstick for this change.
+- VM: i-0def7b3bb3e035fbe g4dn.2xlarge, SG sg-0cf5d7f602f9131e5, up 2026-12-08 12:13 UTC, runs done ~14:00,
+  idle during a rate-limit stop, terminated ~16:45 UTC with its SG (~4.5 h, ~US$3.70).

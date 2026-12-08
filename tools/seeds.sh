@@ -2,16 +2,16 @@
 # @file    seeds.sh
 #          Per-seed parity on the T4: for each (data seed, sampler seed), record Python's full run, check the
 #          orchestration by replay, then run the whole sample on jax-js WebGPU and compare the final state.
-#          Usage: SIZE=32 DEVS='webgpu wasm' bash tools/seeds.sh 1 2 3 ...   (writes notes/seeds-<size>.txt)
+#          Usage: SIZE=32 DEVS='webgpu wasm' [TAG=x] bash tools/seeds.sh 1 2 3 ...   (writes notes/seeds-<size>[-x].txt)
 # @author  Dan Desjardins, with Claude
 # @date    2026-12-07
 cd ~/novamac-dcp
 SIZE=${SIZE:-32}
 DEVS=${DEVS:-webgpu}
-OUT=notes/seeds-$SIZE.txt
+OUT=notes/seeds-$SIZE${TAG:+-$TAG}.txt
 export DAWN_NODE=$HOME/dawn/node_modules/webgpu ACCURATE_MATH=1
 for s in "$@"; do
-  d=kernels/seed-$SIZE-$s
+  d=kernels/seed-$SIZE-$s${TAG:+-$TAG}
   rm -rf $d
   start=$(date +%s)
   (cd tools && REPLAY_AT=search NOVAMAC_PROFILE=fast NOVAMAC_SIZE=$SIZE NOVAMAC_SEED=$s NOVAMAC_SAMPLE_SEED=$s \

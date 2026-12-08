@@ -47,10 +47,14 @@ Not a bug, classified: seed 1 chain 2 parting on wasm is one accept decision at 
 
 ## In progress / next
 
-1. **Energy difference (the decision-identical fix):** prototype a compensated (double-float, Kahan)
-   log alpha in a local copy of novamac's hmc.py, which works in float32 on XLA, WebGPU and wasm.
-   Target: 12/12 decisions on WebGPU and wasm (wasm is 5/12 today). Then a proposal + patch for Connor
-   (notes/upstream-drafts/novamac-log-alpha.md). Dan decides issue vs email before it's sent.
+1. **Energy difference (the decision-identical fix):** prototyped as double-float (TwoSum) energy totals
+   in a local copy of novamac (likelihood, host prior, kinetic; HMC scene and nuisance steps and the
+   re-noise move), behind NOVAMAC_DD_ENERGY=1. 32 px seeds 1-6, same VM: wasm decisions matching Python
+   5/12 -> 11/12, WebGPU 12/12 either way; Python's own chains unchanged (all 12 final log densities equal
+   the unmodified sampler's); Python ~+8% time, no measurable cost in the port. One wasm chain (seed 3,
+   chain 2) still flips: the remaining noise is per-term and in the leapfrog gradients, not the sums.
+   Proposal + patch for Connor: notes/upstream-drafts/novamac-log-alpha.md and novamac-dd-energy.patch.
+   Dan decides issue vs email before it's sent.
 2. **WebGPU error breakdown (approved):** per-operation attribution on the T4 to rank items 1-6, then
    fix the biggest first, each behind a switch with its speed and memory cost measured.
 3. **TFLOPS measurement (approved):** WebGPU timestamp queries + FP32 op count from the generated

@@ -1,0 +1,534 @@
+diff --git a/src/novamac/build_likelihood.py b/src/novamac/build_likelihood.py
+index ac9fb81..5a34100 100644
+--- a/src/novamac/build_likelihood.py
++++ b/src/novamac/build_likelihood.py
+@@ -1,5 +1,6 @@
+ from typing import Union
+ import types
++from .ddsum import dd_sum
+ import numpy as np
+ import astrophot as ap
+ import jax.numpy as jnp
+@@ -325,6 +326,20 @@ def build_likelihood(
+ 
+     model.log_likelihood = types.MethodType(log_likelihood, model)
+ 
++    @ap.param.forward
++    def log_likelihood_pair(self, extra_var=0.0):
++        """log_likelihood as a float32 (hi, lo) pair summed with TwoSum (novamac.ddsum): the gradient of
++        hi is log_likelihood's, and hi + lo is the total to ~1e-12 relative."""
++        model = self().flatten("data")
++        data = self.target[self.window]
++        variance = data.flatten("variance") + extra_var
++        mask = data.flatten("mask")
++        data = data.flatten("data")
++        chi2 = ap.backend.where(mask, 0.0, (data - model) ** 2 / variance)
++        return dd_sum(-0.5 * chi2)
++
++    model.log_likelihood_pair = types.MethodType(log_likelihood_pair, model)
++
+     @ap.param.forward
+     def model_image_flat(self):
+         """The model images flattened in the same order as `log_likelihood`
+diff --git a/src/novamac/build_prior.py b/src/novamac/build_prior.py
+index 3e7627f..bf332bc 100644
+--- a/src/novamac/build_prior.py
++++ b/src/novamac/build_prior.py
+@@ -1,5 +1,6 @@
+ # construct the prior model
+ import types
++from .ddsum import dd_add
+ 
+ import astrophot as ap
+ import jax.numpy as jnp
+@@ -210,7 +211,21 @@ def build_prior(
+         lp = lp + host_prior.log_prob(log_pix, sigma, pixel_offset)
+         return lp
+ 
++    @ap.param.forward
++    def log_prior_pair(self, t=0.0):
++        """log_prior as a float32 (hi, lo) pair: the host prior summed with TwoSum, the few Gaussian
++        terms (small totals) added to it exactly."""
++        lpn = _nuisance_log_prior(self)
++        log_pix = self.models.pixelated_batch_model.model.I.logI.value + log_prior_scene_factor
++        sigma = prior_sde.sigma(t)
++        offset_fn = getattr(self.meta, "prior_energy_offset", None)
++        pixel_offset = offset_fn(sigma) if offset_fn is not None else 0.0
++        hp = host_prior.log_prob_pair(log_pix, sigma, pixel_offset)
++        lpn = jnp.asarray(lpn, hp[0].dtype)
++        return dd_add(hp, (lpn, jnp.zeros_like(lpn)))
++
+     model.log_prior_nuisance = types.MethodType(log_prior_nuisance, model)
+     model.log_prior = types.MethodType(log_prior, model)
++    model.log_prior_pair = types.MethodType(log_prior_pair, model)
+ 
+     return model
+diff --git a/src/novamac/ddsum.py b/src/novamac/ddsum.py
+new file mode 100644
+index 0000000..b0c886e
+--- /dev/null
++++ b/src/novamac/ddsum.py
+@@ -0,0 +1,57 @@
++"""
++Double-float (hi, lo) sums in float32, for the energies the Metropolis test compares.
++
++A float32 total near 2e5 is quantised to 1/64 nat, and an 8k-term float32 sum accumulates about 0.2 nat of
++rounding, so the difference of two such totals (log alpha) carries ~0.3 nat of noise that depends on the
++order and fusion of the additions: different on every backend. Kept as an unevaluated pair hi + lo with
++TwoSum at every addition, the total is good to ~1e-12 relative, and the difference of two totals is
++computed without cancellation: (hi1 - hi0) is exact when they are close (Sterbenz), then the lo terms.
++
++TwoSum's error term (a - (s - bb)) + (b - bb) is zero in exact arithmetic, so a compiler with
++reassociation enabled folds it away. lax.optimization_barrier keeps XLA from looking through s; a port
++that fuses kernels must also keep it (it is an identity primitive in the jaxpr).
++"""
++import jax
++import jax.numpy as jnp
++
++
++def two_sum(a, b):
++    """s + e == a + b exactly, s = fl(a + b)."""
++    s = jax.lax.optimization_barrier(a + b)
++    bb = jax.lax.optimization_barrier(s - a)
++    e = (a - (s - bb)) + (b - bb)
++    return s, e
++
++
++def dd_sum(x):
++    """(hi, lo) with hi + lo the sum of every element of x, by a pairwise tree of TwoSums; the gradient
++    of hi is the gradient of the plain sum, lo has none."""
++    x = jnp.ravel(x)
++    n = x.shape[0]
++    if n == 0:
++        z = jnp.zeros((), x.dtype)
++        return z, z
++    p = 1
++    while p < n:
++        p *= 2
++    hi = jnp.pad(x, (0, p - n))
++    lo = jnp.zeros_like(hi)
++    while hi.shape[0] > 1:
++        s, e = two_sum(hi[0::2], hi[1::2])
++        lo = lo[0::2] + lo[1::2] + e
++        hi = s
++    lo_hi = jax.lax.stop_gradient(lo[0])
++    return hi[0], lo_hi
++
++
++def dd_add(a, b):
++    """(hi, lo) + (hi, lo), renormalised."""
++    s, e = two_sum(a[0], b[0])
++    e = e + a[1] + b[1]
++    hi, lo = two_sum(s, e)
++    return hi, jax.lax.stop_gradient(lo)
++
++
++def dd_diff(a, b):
++    """float32 value of (a_hi + a_lo) - (b_hi + b_lo), without cancellation."""
++    return (a[0] - b[0]) + (a[1] - b[1])
+diff --git a/src/novamac/hmc.py b/src/novamac/hmc.py
+index 3d600b7..5ec4327 100644
+--- a/src/novamac/hmc.py
++++ b/src/novamac/hmc.py
+@@ -57,6 +57,33 @@ scene block there is exactly log(I), the prior's own coordinate.
+ 
+ import caskade as ck
+ import jax
++
++import os
++
++from .ddsum import dd_add, dd_sum, two_sum
++
++# NOVAMAC_DD_ENERGY=1 (prototype): the Metropolis tests use the log density and kinetic energy as float32
++# (hi, lo) pairs summed with TwoSum (novamac.ddsum), so log alpha is not quantised by the float32 spacing
++# of the ~1e5 totals nor by the order of the additions. Read when the functions below are built.
++DD = os.environ.get("NOVAMAC_DD_ENERGY") == "1"
++
++
++def _as_pair(v):
++    return v if isinstance(v, tuple) else (v, jnp.zeros_like(v))
++
++
++def _pf(f):
++    """f's (hi, lo) version: f.pair when the builder attached one (DD), else f's value with lo = 0."""
++    p = getattr(f, "pair", None)
++    return p if p is not None else (lambda *a, **k: _as_pair(f(*a, **k)))
++
++
++def _with_pair(f, fp):
++    """A plain function calling f, with fp attached as .pair (jitted functions take no attributes)."""
++    def g(*a, **k):
++        return f(*a, **k)
++    g.pair = fp
++    return g
+ import jax.numpy as jnp
+ import numpy as np
+ 
+@@ -91,6 +118,9 @@ def make_log_parts(model, group1):
+ 
+     log_lik = jax.jit(lambda x, extra_var: call(model.log_likelihood, x, extra_var=extra_var))
+     log_prior = jax.jit(lambda x, t: call(model.log_prior, x, t=t))
++    if DD:
++        log_lik = _with_pair(log_lik, jax.jit(lambda x, extra_var: call(model.log_likelihood_pair, x, extra_var=extra_var)))
++        log_prior = _with_pair(log_prior, jax.jit(lambda x, t: call(model.log_prior_pair, x, t=t)))
+     images = jax.jit(lambda x: call(model.model_image_flat, x))
+     return log_lik, log_prior, images
+ 
+@@ -128,16 +158,19 @@ def make_nuisance_log_lik(model, group1, scene_param):
+     if scene_param.group != 0:
+         raise ValueError(f"the scene parameter {scene_param.name} is in group {scene_param.group}, expected 0")
+ 
+-    def log_lik_nuisance(x_nuis, scene, extra_var):
++    def log_lik_nuisance(x_nuis, scene, extra_var, _pair=False):
+         scene_param.group = 2
+         try:
+             if model.dynamic_param_groups != (0, 1, 2):
+                 raise ValueError(f"unexpected parameter groups {model.dynamic_param_groups} with the scene in group 2")
+             with ck.ValidContext(model):
+-                return model.log_likelihood(params=(x_nuis, group1, scene), extra_var=extra_var)
++                return (model.log_likelihood_pair if _pair else model.log_likelihood)(params=(x_nuis, group1, scene), extra_var=extra_var)
+         finally:
+             scene_param.group = 0
+ 
++    if DD:
++        log_lik_nuisance.pair = lambda x_nuis, scene, extra_var: log_lik_nuisance(x_nuis, scene, extra_var, _pair=True)
++
+     return log_lik_nuisance
+ 
+ 
+@@ -157,19 +190,22 @@ def make_scene_log_lik(model, group1, scene_param):
+         raise ValueError("the scene parameter must be in group 0")
+     others = [p for p in model.dynamic_params if p.group == 0 and p is not scene_param]
+ 
+-    def log_lik_scene(x_scene, x_nuis, extra_var):
++    def log_lik_scene(x_scene, x_nuis, extra_var, _pair=False):
+         for p in others:
+             p.group = 2
+         try:
+             if model.dynamic_param_groups != (0, 1, 2):
+                 raise ValueError(f"unexpected parameter groups {model.dynamic_param_groups}")
+             with ck.ValidContext(model):
+-                return model.log_likelihood(params=(x_scene, group1, x_nuis), extra_var=extra_var)
++                return (model.log_likelihood_pair if _pair else model.log_likelihood)(params=(x_scene, group1, x_nuis), extra_var=extra_var)
+         finally:
+             for p in others:
+                 p.group = 0
+ 
+-    return jax.jit(log_lik_scene)
++    f = jax.jit(log_lik_scene, static_argnames="_pair")
++    if DD:
++        return _with_pair(lambda *a: f(*a), lambda *a: f(*a, _pair=True))
++    return f
+ 
+ 
+ def flat_index(model, group=0):
+@@ -333,9 +369,16 @@ class Target:
+         self.jacobian, self.jacobian_sigma = jacobian, None if jacobian_sigma is None else float(jacobian_sigma)
+         self.jacobian_fn = jacobian_fn
+         self.log_var_fn = log_var_fn
+-        self.prior_vg = jax.value_and_grad(log_prior)
+-        self.lik_vg = jax.value_and_grad(log_lik)
+-        self.prior_grad = jax.grad(log_prior)
++        if DD:
++            self._prior_vgp = jax.value_and_grad(_pf(log_prior), has_aux=True)
++            self._lik_vgp = jax.value_and_grad(_pf(log_lik), has_aux=True)
++            self.prior_vg = lambda x, t: (lambda r: (r[0][0], r[1]))(self._prior_vgp(x, t))
++            self.lik_vg = lambda x, ev: (lambda r: (r[0][0], r[1]))(self._lik_vgp(x, ev))
++            self.prior_grad = jax.grad(log_prior)
++        else:
++            self.prior_vg = jax.value_and_grad(log_prior)
++            self.lik_vg = jax.value_and_grad(log_lik)
++            self.prior_grad = jax.grad(log_prior)
+ 
+     def shift(self, t, score):
+         """(scene the likelihood sees) - x: the Tweedie step sigma_t^2 * score
+@@ -365,9 +408,38 @@ class Target:
+ 
+     def parts(self, x, t, extra_var):
+         """(log L, log p_t, grad log L wrt x (force part), score)."""
++        if DD:
++            ll, lp, g_ll, score = self.parts_pair(x, t, extra_var)
++            return ll[0], lp[0], g_ll, score
+         lp, score = self.prior_vg(x, t)
+         return self._parts_from_prior(x, t, extra_var, lp, score)
+ 
++    # -- (hi, lo) pairs (DD) ------------------------------------------------
++    def lik_force_pair(self, x_hat, extra_var):
++        """lik_force with the value as a (hi, lo) pair."""
++        if self.lik_scene is None:
++            ll, g = self._lik_vgp(x_hat, extra_var)
++            return ll, g
++        sidx, nidx = self.scene_idx, self.nuisance_idx
++        ll, g_s = jax.value_and_grad(lambda s: _pf(self.lik_scene)(s, x_hat[nidx], extra_var), has_aux=True)(x_hat[sidx])
++        return ll, jnp.zeros_like(x_hat).at[sidx].set(g_s)
++
++    def parts_pair(self, x, t, extra_var):
++        """parts() with log L and log p_t as (hi, lo) pairs."""
++        lp, score = self._prior_vgp(x, t)
++        return self._parts_from_prior_pair(x, t, extra_var, lp, score)
++
++    def _parts_from_prior_pair(self, x, t, extra_var, lp, score):
++        x_hat = x + self.shift(t, score)
++        ll, g_ll = self.lik_force_pair(x_hat, extra_var)
++        if self.tweedie and self.jacobian == "exact":
++            v = g_ll * self.scene_mask
++            hvp = jax.jvp(lambda y: self.prior_grad(y, t), (x,), (v,))[1]
++            g_ll = g_ll + jnp.where(t > 0, self.sigma_fn(t) ** 2 * hvp * self.scene_mask, 0.0)
++        elif self.tweedie and self.jacobian == "scalar":
++            g_ll = g_ll * jnp.where((t > 0) & (self.scene_mask > 0), self.jacobian_factor(t), 1.0)
++        return ll, lp, g_ll, score
++
+     def parts_cached(self, x, t, extra_var, lp, score):
+         """parts() with the prior's value and score at (x, t) supplied: for a
+         state whose scene and t are unchanged since they were computed (the
+@@ -405,11 +477,22 @@ class Target:
+         """((log pi_t, (log L, log p_t, prior score)), force), the shape
+         jax.value_and_grad(has_aux=True) gives; the score is kept so the
+         non-scene sub-step can form x_hat without another prior evaluation."""
++        if DD:
++            # aux: (log L, log p_t, score, lo of the total, lo of log p_t); the value is the total's hi
++            ll, lp, g_ll, score = self.parts_pair(x, t, extra_var)
++            tot = dd_add(ll, lp)
++            return (tot[0], (ll[0], lp[0], score, tot[1], lp[1])), g_ll + score
+         ll, lp, g_ll, score = self.parts(x, t, extra_var)
+         return (ll + lp, (ll, lp, score)), g_ll + score
+ 
+-    def value_and_grad_cached(self, x, t, extra_var, lp, score):
++    def value_and_grad_cached(self, x, t, extra_var, lp, score, lp_lo=None):
+         """value_and_grad with the prior's (value, score) supplied (parts_cached)."""
++        if DD:
++            if self.tweedie and self.jacobian == "exact":
++                return self.value_and_grad(x, t, extra_var)
++            ll, lpp, g_ll, score = self._parts_from_prior_pair(x, t, extra_var, (lp, lp_lo), score)
++            tot = dd_add(ll, lpp)
++            return (tot[0], (ll[0], lpp[0], score, tot[1], lpp[1])), g_ll + score
+         ll, lp, g_ll, score = self.parts_cached(x, t, extra_var, lp, score)
+         return (ll + lp, (ll, lp, score)), g_ll + score
+ 
+@@ -760,8 +843,8 @@ def make_chunk_runner(
+         (val, aux), g = target.value_and_grad(x, t, extra_var)
+         return (_inside(val, x, scene_mask), aux), g
+ 
+-    def _value_and_grad_cached(x, t, extra_var, scene_mask, lp, score):
+-        (val, aux), g = target.value_and_grad_cached(x, t, extra_var, lp, score)
++    def _value_and_grad_cached(x, t, extra_var, scene_mask, lp, score, lp_lo=None):
++        (val, aux), g = target.value_and_grad_cached(x, t, extra_var, lp, score, lp_lo)
+         return (_inside(val, x, scene_mask), aux), g
+ 
+     predictor_step = make_predictor_step(target.prior_grad, sigma_fn, predictor_noise, bound)
+@@ -773,8 +856,12 @@ def make_chunk_runner(
+             # scene + the Gaussian nuisance prior; no host prior evaluation
+             if nuisance_log_lik is None:
+                 def _nuis_logp(y, t, ev):
+-                    ll = target.log_lik(y, ev)
++                    ll = _pf(target.log_lik)(y, ev) if DD else target.log_lik(y, ev)
+                     lpn = nuisance_log_prior(y)
++                    if DD:
++                        llp = ll
++                        tot = dd_add(llp, (lpn, jnp.zeros_like(lpn)))
++                        return tot[0], (llp[0], lpn, jnp.zeros_like(y), tot[1], jnp.zeros_like(lpn))
+                     return ll + lpn, (ll, lpn, jnp.zeros_like(y))
+                 nuis_value_and_grad = jax.value_and_grad(_nuis_logp, has_aux=True)
+             else:
+@@ -786,8 +873,12 @@ def make_chunk_runner(
+                     # scene enters as a non-differentiated argument (see
+                     # make_nuisance_log_lik), the returned gradient is zero there
+                     def logp(y_nuis):
+-                        ll = nuisance_log_lik(y_nuis, y[sidx], ev)
++                        ll = _pf(nuisance_log_lik)(y_nuis, y[sidx], ev) if DD else nuisance_log_lik(y_nuis, y[sidx], ev)
+                         lpn = nuisance_log_prior(y.at[nidx].set(y_nuis))
++                        if DD:
++                            llp = ll
++                            tot = dd_add(llp, (lpn, jnp.zeros_like(lpn)))
++                            return tot[0], (llp[0], lpn, jnp.zeros_like(y), tot[1], jnp.zeros_like(lpn))
+                         return ll + lpn, (ll, lpn, jnp.zeros_like(y))
+ 
+                     (val, aux), g_nuis = jax.value_and_grad(logp, has_aux=True)(y[nidx])
+@@ -810,6 +901,8 @@ def make_chunk_runner(
+             velocity_scale = inv_mass * active
+ 
+             def kinetic(p):
++                if DD:
++                    return dd_sum(0.5 * velocity_scale * p * p)
+                 return 0.5 * jnp.sum(velocity_scale * p * p)
+ 
+             (lp0, aux0), g0 = (vg if vg0 is None else vg0)(x, t, extra_var)
+@@ -836,7 +929,12 @@ def make_chunk_runner(
+             # level subtracted inside its sum (the sampler calibrates it per
+             # sigma), so the float32 totals stay small enough for this
+             # difference to be meaningful; the raw totals are ~1e7.
+-            log_alpha = (lp1 - ke1) - (lp0 - ke0)
++            if DD:
++                # (hi1 - hi0) is exact when the totals are close (Sterbenz); the lo terms carry the rest
++                log_alpha = ((lp1 - lp0) + (aux1[3] - aux0[3])) - ((ke1[0] - ke0[0]) + (ke1[1] - ke0[1]))
++                ke1 = ke1[0]
++            else:
++                log_alpha = (lp1 - ke1) - (lp0 - ke0)
+             log_alpha = jnp.where(jnp.isfinite(log_alpha), log_alpha, -jnp.inf)
+             # Recovery, not a Metropolis move: a chain whose current density
+             # is non-finite (which no valid state has) takes the first finite
+@@ -851,12 +949,16 @@ def make_chunk_runner(
+             ll = jnp.where(accept, aux1[0], aux0[0])
+             lpr = jnp.where(accept, aux1[1], aux0[1])
+             score = jnp.where(accept, aux1[2], aux0[2])
++            if DD:
++                lpr_lo = jnp.where(accept, aux1[4], aux0[4])
++                return x, (lp, ll, lpr, accept_prob, log_alpha, divergent, lpr_lo), score, aux0
+             return x, (lp, ll, lpr, accept_prob, log_alpha, divergent), score, aux0
+ 
+         def step(carry, inputs):
+             # carry: the state, and the prior's value and score at it (the
+             # score on the scene is what the next step can reuse; see above)
+-            x, lpr_c, score_c = carry
++            x, lpr_c, score_c = carry[:3]
++            lpr_lo_c = carry[3] if DD else None
+             key, t, t_prev = inputs
+             key_pred, key_corr, key_nuis = jax.random.split(key, 3)
+             if predictor:
+@@ -868,13 +970,17 @@ def make_chunk_runner(
+             # which is HMC restricted to the active subspace.
+             active = (t <= t_release).astype(x.dtype)
+             inv_mass = inv_mass0 + mass_sigma_frac * sigma_fn(t) ** 2 * scene_mask
+-            vg0 = (lambda y, tt, ev: _value_and_grad_cached(y, tt, ev, scene_mask, lpr_c, score_c)) if reuse_prior else None
++            vg0 = (lambda y, tt, ev: _value_and_grad_cached(y, tt, ev, scene_mask, lpr_c, score_c, lpr_lo_c)) if reuse_prior else None
+             if nuisance_log_prior is None:
+                 x, out, score, _ = corrector(key_corr, x, t, extra_var, inv_mass, active, step_size, L, value_and_grad, vg0)
++                if DD:
++                    lpr_lo, out = out[6], out[:6]
+                 out_n = (jnp.nan, jnp.nan, False)
+             else:
+                 # scene sub-step on the scene coordinates only ...
+                 x, out, score, _ = corrector(key_corr, x, t, extra_var, inv_mass, active * scene_mask, step_size, L, value_and_grad, vg0)
++                if DD:
++                    lpr_lo, out = out[6], out[:6]
+                 # ... then the released non-scene coordinates with the scene held
+                 # at x_hat, the scene the likelihood sees (free: the score is the
+                 # one the scene step ended on)
+@@ -888,17 +994,31 @@ def make_chunk_runner(
+                 # after the non-scene move, and the prior with its nuisance part
+                 # swapped (the host prior term is the scene step's, unchanged)
+                 ll_new, lpn_new, lpn_old = out_n6[1], out_n6[2], aux0_n[1]
+-                lpr_new = out[2] - lpn_old + lpn_new
++                if DD:
++                    # the prior pair with its Gaussian part swapped, exactly
++                    h, e1 = two_sum(out[2], -lpn_old)
++                    lpr_new, e2 = two_sum(h, lpn_new)
++                    lpr_lo = lpr_lo + e1 + e2
++                else:
++                    lpr_new = out[2] - lpn_old + lpn_new
+                 out = (ll_new + lpr_new, ll_new, lpr_new) + out[3:]
+                 out_n = (out_n6[3], out_n6[4], out_n6[5])
++            if DD:
++                return (x, out[2], score, lpr_lo), out + (pred_rms,) + out_n
+             return (x, out[2], score), out + (pred_rms,) + out_n
+ 
+         keys = jax.random.split(key, chunk_steps)
+         if seed_carry:
+-            lpr0, score0 = target.prior_vg(x, ts_prev[0])
++            if DD:
++                (lpr0, lpr0_lo), score0 = target._prior_vgp(x, ts_prev[0])
++            else:
++                lpr0, score0 = target.prior_vg(x, ts_prev[0])
+         else:
+             lpr0, score0 = jnp.zeros((), x.dtype), jnp.zeros_like(x)
+-        (x, _, _), (lp, ll, lpr, acc, la, div, prms, acc_n, la_n, div_n) = jax.lax.scan(step, (x, lpr0, score0), (keys, ts, ts_prev))
++            lpr0_lo = jnp.zeros((), x.dtype)
++        init = (x, lpr0, score0, lpr0_lo) if DD else (x, lpr0, score0)
++        carry_out, (lp, ll, lpr, acc, la, div, prms, acc_n, la_n, div_n) = jax.lax.scan(step, init, (keys, ts, ts_prev))
++        x = carry_out[0]
+         trace = {
+             "logdensity": lp, "loglik": ll, "logprior": lpr,
+             "accept_prob": acc, "log_alpha": la, "divergent": div, "predictor_rms": prms,
+@@ -952,16 +1072,32 @@ def make_renoise_fn(target, broaden_fn, sigma_fn, scene_mask, residual_var_fn=No
+         extra_var = broaden_fn(t) * jj
+         s = sigma_fn(t)
+         w = jnp.sqrt(s**2 + (residual_var_fn(t) if residual_var_fn is not None else 0.0))
+-        ll0, lp0, _, score0 = target.parts(x, t, extra_var)
++        if DD:
++            ll0p, lp0p, _, score0 = target.parts_pair(x, t, extra_var)
++            ll0, lp0 = ll0p[0], lp0p[0]
++        else:
++            ll0, lp0, _, score0 = target.parts(x, t, extra_var)
+         d0 = x + s**2 * score0 * scene_mask
+         key_eps, key_u = jax.random.split(key)
+         eps = jax.random.normal(key_eps, x.shape, x.dtype)
+         x1 = jnp.where(scene_mask > 0, jnp.clip(d0 + w * eps, -bound, bound), x)
+-        ll1, lp1, _, score1 = target.parts(x1, t, extra_var)
++        if DD:
++            ll1p, lp1p, _, score1 = target.parts_pair(x1, t, extra_var)
++            ll1, lp1 = ll1p[0], lp1p[0]
++        else:
++            ll1, lp1, _, score1 = target.parts(x1, t, extra_var)
+         d1 = x1 + s**2 * score1 * scene_mask
+         log_q_fwd = -0.5 * jnp.sum((((x1 - d0) * scene_mask) / w) ** 2)
+         log_q_rev = -0.5 * jnp.sum((((x - d1) * scene_mask) / w) ** 2)
+-        log_alpha = (ll1 + lp1) - (ll0 + lp0) + log_q_rev - log_q_fwd
++        if DD:
++            qf = dd_sum(-0.5 * ((((x1 - d0) * scene_mask) / w) ** 2))
++            qr = dd_sum(-0.5 * ((((x - d1) * scene_mask) / w) ** 2))
++            dll = (ll1p[0] - ll0p[0]) + (ll1p[1] - ll0p[1])
++            dlp = (lp1p[0] - lp0p[0]) + (lp1p[1] - lp0p[1])
++            dq = (qr[0] - qf[0]) + (qr[1] - qf[1])
++            log_alpha = (dll + dlp) + dq
++        else:
++            log_alpha = (ll1 + lp1) - (ll0 + lp0) + log_q_rev - log_q_fwd
+         log_alpha = jnp.where(jnp.isfinite(log_alpha), log_alpha, -jnp.inf)
+         accept = jnp.log(jax.random.uniform(key_u, dtype=x.dtype)) < log_alpha
+         x = jnp.where(accept, x1, x)
+diff --git a/src/novamac/host_prior/_prior.py b/src/novamac/host_prior/_prior.py
+index ec3a28e..f944724 100644
+--- a/src/novamac/host_prior/_prior.py
++++ b/src/novamac/host_prior/_prior.py
+@@ -20,7 +20,8 @@ import jax
+ import jax.numpy as jnp
+ import numpy as np
+ 
+-from ._net import NCSNpp, NCSNppEncoderEnergy, NCSNppEnergy
++from ._net import NCSNpp, NCSNppEncoderEnergy, NCSNppEnergy, energy_map
++from ..ddsum import dd_sum, dd_add
+ from ._support import EnergyModel, NCSNppConfig
+ 
+ _LINEAR_BELOW = -20.0
+@@ -261,6 +262,28 @@ def _energy(model, x, sigma, pixel_offset):
+     return jax.vmap(lambda a, s: model(a, s, pixel_offset))(x, sigma)
+ 
+ 
++def _energy_pair_one(model, x, sigma, pixel_offset):
++    """The model's energy for one scene as a float32 (hi, lo) pair: the same terms as model(x, sigma,
++    pixel_offset), summed with TwoSum (novamac.ddsum) instead of a plain float32 sum."""
++    sigma = jnp.asarray(sigma)
++    if isinstance(model, NCSNppEncoderEnergy):
++        size = x.shape[-1]
++        total = (jnp.zeros(()), jnp.zeros(()))
++        for emap, offset in zip(model.energy_maps(x, sigma), model.offsets):
++            area = (size / emap.shape[-1]) ** 2  # a power of 4: scaling the pair by it is exact
++            hi, lo = dd_sum(emap - offset(sigma) - pixel_offset)
++            total = dd_add(total, (area * hi, area * lo))
++        return total
++    if isinstance(model, NCSNppEnergy):
++        return dd_sum(energy_map(model.net(x, sigma), sigma, model.net.config.energy_form, model.data_std) - pixel_offset)
++    e = model(x, sigma, pixel_offset)
++    return e, jnp.zeros_like(e)
++
++
++def _energy_pair(model, x, sigma, pixel_offset):
++    return jax.vmap(lambda a, s: _energy_pair_one(model, a, s, pixel_offset))(x, sigma)
++
++
+ # -- the prior -------------------------------------------------------------
+ 
+ 
+@@ -374,6 +397,13 @@ class Prior:
+                     jnp.asarray(pixel_offset))
+         return e[0] if len(shape) < 4 else e
+ 
++    def log_prob_pair(self, x, sigma: float | None = None, pixel_offset: float = 0.0):
++        """``log_prob`` as a float32 (hi, lo) pair summed with TwoSum: for a Metropolis test that must
++        resolve differences far below the float32 spacing of the total."""
++        batched, shape = self._as_batch(x)
++        hi, lo = _energy_pair(self.model, batched, self._sigmas(sigma, len(batched)), jnp.asarray(pixel_offset))
++        return (-hi[0], -lo[0]) if len(shape) < 4 else (-hi, -lo)
++
+     def log_prob(self, x, sigma: float | None = None, pixel_offset: float = 0.0):
+         """``-energy``: the unnormalised log density, up to a constant.
+ 

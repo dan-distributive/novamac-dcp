@@ -409,3 +409,39 @@ VM cost tally (round 2; g4dn.xlarge on-demand ca-central-1 ~US$0.58/h, EBS negli
   the right yardstick for this change.
 - VM: i-0def7b3bb3e035fbe g4dn.2xlarge, SG sg-0cf5d7f602f9131e5, up 2026-12-08 12:13 UTC, runs done ~14:00,
   idle during a rate-limit stop, terminated ~16:45 UTC with its SG (~4.5 h, ~US$3.70).
+
+## Overlapping convolution windows
+
+The shared jax-js graph compiler computes a convolution input once when
+overlapping windows would otherwise repeatedly evaluate its fused producer.
+The default policy (`JAX_CONV_REUSE=short`) applies to reductions with at most
+16 terms. In Node, set `JAX_CONV_REUSE=0` to disable it or
+`JAX_CONV_REUSE=all` to include longer reductions.
+
+A paired run on a Quadro T1000 compared disabled and default settings for the
+128 px novamac sampler (two chains, 80 steps, segmented execution and accurate
+math). The timings are CUDA-event GPU times from the PTX backend in
+commit `4af1cb9`.
+
+| GPU time | Disabled | Default | Change |
+|---|---:|---:|---:|
+| Total GPU busy time | 50.2 s | 48.0 s | −2.2 s (−4.4%) |
+| Short reductions | 7.12 s | 4.26 s | −2.86 s (−40.2%) |
+| Elementwise kernels | 15.24 s | 15.91 s | +0.67 s (+4.4%) |
+
+Both settings produced identical final positions and log densities
+(296251.1 and 252637.7). All 75 PTX operation checks passed on that revision.
+The extra elementwise work computes the convolution input for reuse. The
+patch also runs on WebGPU through the shared compiler. WebGPU speedup and
+sampler wall-time savings remain unmeasured.
+
+To repeat the timing, check out `4af1cb9` in a separate worktree, build its
+PTX addon and use the same `replay-t1000-128` recording. Warm the backend's
+disk caches for each setting before collecting the profiled runs.
+
+```sh
+for mode in 0 short; do
+  JAX_CONV_REUSE="$mode" ACCURATE_MATH=1 JAX_PTX_PROFILE=1 \
+    node --max-old-space-size=16000 js/live.js kernels/replay-t1000-128 ptx --segment
+done
+```

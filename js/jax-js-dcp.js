@@ -1,4 +1,4 @@
-// jax-js-dcp.js: @jax-js/jax 0.1.28 bundle with DCP patches: fast-immediate, tiled-matmul, batch-submit, batch-submit-end, batch-submit-release, shared-pass, bindgroup-cache, shared-pass-dispatch, shared-pass-flush, bindgroup-cache-fn, uniform-cache, uniform-cache-fn, eager-jit, jit-plan-zsb, jit-plan-malloc, jit-plan-exec, jit-plan-fn, jit-plan-call, pool-best-fit, pool-real-size, mem-counters, mem-counters-fn, fast-hash, simplify-cache, simplify-cache-fn, free-steps, jit-lookup, jit-drop-stop-gradient, jit-drop-stop-gradient-fn, split-free-views, split-free-views-fn, attn-routine-enum, attn-routine-prim, attn-shader, attn-shader-case, attn-bind, attn-trace-base, attn-trace-eval, attn-trace-jaxpr, attn-abstract, attn-jit, attn-impl, attn-jvp, attn-nn, attn-nn-gate, core-exports, wgsl-float-literal, wgsl-float-literal-f16, wgsl-float-literal-fn, jit-reindex-identity, jit-broadcast-same-shape, fft-twiddles, fft-twiddles-stage, fft-twiddles-radix, scatter-odometer, scatter-odometer-free, scatter-odometer-index, async-cache-inflight, wasm-instance-cache, jit-ctx-liveness, jit-const-share, jit-const-share-map, wasm-exact-madd, scatter-det, scatter-det-layout, scatter-det-bind
+// jax-js-dcp.js: @jax-js/jax 0.1.28 bundle with DCP patches: fast-immediate, tiled-matmul, batch-submit, batch-submit-end, batch-submit-release, shared-pass, bindgroup-cache, shared-pass-dispatch, shared-pass-flush, bindgroup-cache-fn, uniform-cache, uniform-cache-fn, eager-jit, jit-plan-zsb, jit-plan-malloc, jit-plan-exec, jit-plan-fn, jit-plan-call, pool-best-fit, pool-real-size, mem-counters, mem-counters-fn, fast-hash, simplify-cache, simplify-cache-fn, free-steps, jit-lookup, jit-drop-stop-gradient, jit-drop-stop-gradient-fn, split-free-views, split-free-views-fn, attn-routine-enum, attn-routine-prim, attn-shader, attn-shader-case, attn-bind, attn-trace-base, attn-trace-eval, attn-trace-jaxpr, attn-abstract, attn-jit, attn-impl, attn-jvp, attn-nn, attn-nn-gate, core-exports, wgsl-float-literal, wgsl-float-literal-f16, wgsl-float-literal-fn, jit-reindex-identity, jit-broadcast-same-shape, fft-twiddles, fft-twiddles-stage, fft-twiddles-radix, scatter-odometer, scatter-odometer-free, scatter-odometer-index, async-cache-inflight, wasm-instance-cache, jit-ctx-liveness, jit-const-share, jit-const-share-map, wasm-exact-madd, scatter-det, scatter-det-layout, scatter-det-bind, conv-window-reuse
 var __realSetImmediate = globalThis.setImmediate;
 if (typeof __realSetImmediate === "function" && globalThis.__jaxFastImmediate === true) {
   let spinStart = 0, lastCall = 0;
@@ -12111,6 +12111,18 @@ function splitGraphDataflow(backend, jaxpr) {
     }
     materializedProducers.add(current);
   };
+  /* conv-window-reuse: a conv whose windows overlap (a tap stride smaller than the dilated kernel) reads each
+   * input element for several outputs, as a broadcast input does, but reductionInputHasReuse only sees size-1
+   * axes. Fused, an expensive input (a gather, an interpolation) is recomputed once per tap. JAX_CONV_REUSE=all:
+   * every such conv input is computed once; short (the default): only when the reduction is at most 16 terms,
+   * where the kernel is a plain loop rather than a tiled one; 0: off. */
+  const dcpConvWindowReuse = (eqn, rhsShape) => {
+    const mode = typeof process !== "undefined" && process.env?.JAX_CONV_REUSE || "short";
+    if (eqn.primitive !== "conv" || mode === "0") return false;
+    const p = eqn.params, ks = eqn.inputs[1].aval.shape.slice(p.vmapDims + 2);
+    const overlap = ks.some((k, d) => (k - 1) * (p.rhsDilation[d] ?? 1) + 1 > (p.strides[d] ?? 1));
+    return overlap && (mode === "all" || rhsShape[rhsShape.length - 1] <= 16);
+  };
   for (const eqn of jaxpr.eqns) {
     let inputShapes = null;
     if (eqn.primitive === "dot") inputShapes = [eqn.inputs[0].aval.shape, eqn.inputs[1].aval.shape];
@@ -12120,7 +12132,7 @@ function splitGraphDataflow(backend, jaxpr) {
     }
     if (!inputShapes) continue;
     const promoted = generalBroadcast(inputShapes[0], inputShapes[1]);
-    for (const [i, input] of eqn.inputs.entries()) if (input instanceof Var && reductionInputHasReuse(inputShapes[i], promoted)) markNonViewProducer(input);
+    for (const [i, input] of eqn.inputs.entries()) if (input instanceof Var && (reductionInputHasReuse(inputShapes[i], promoted) || i === 0 && dcpConvWindowReuse(eqn, inputShapes[1]))) markNonViewProducer(input);
   }
   const dcpViewOfInput = (eqn) => {
     for (let e = eqn; ; ) {

@@ -54,7 +54,7 @@ Not a bug, classified: seed 1 chain 2 parting on wasm is one accept decision at 
    the unmodified sampler's); Python ~+8% time, no measurable cost in the port. One wasm chain (seed 3,
    chain 2) still flips: the remaining noise is per-term and in the leapfrog gradients, not the sums.
    Proposal + patch for Connor: notes/upstream-drafts/novamac-log-alpha.md and novamac-dd-energy.patch.
-   Dan decides issue vs email before it's sent.
+   Filed 2026-12-08 as https://github.com/ConnorStoneAstro/novamac/issues/2 (Dan chose a GitHub issue).
 2. **WebGPU error breakdown (approved):** per-operation attribution on the T4 to rank items 1-6, then
    fix the biggest first, each behind a switch with its speed and memory cost measured.
 3. **TFLOPS measurement (approved):** WebGPU timestamp queries + FP32 op count from the generated

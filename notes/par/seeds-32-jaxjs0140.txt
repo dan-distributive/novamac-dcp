@@ -1,0 +1,10 @@
+128p run 1: chunk loop on jax-js/webgpu (segmented): 82.1 s final log density per chain: js 296250.7 252637.6 rss 3381148 kB 
+128p run 2: chunk loop on jax-js/webgpu (segmented): 83.4 s final log density per chain: js 296250.7 252637.6 rss 3367612 kB 
+PARITY-DONE
+seed 1 (32 px): python 259s| chunk loop on jax-js/webgpu (segmented): 43.0 s | final log density per chain: js 227330.8 218518.4  python 227330.8 218518.4 | final positions vs python, max |diff| / spread per chain: 5.1e-6 3.1e-6 | rss 1750248 kB
+seed 2 (32 px): python 254s| chunk loop on jax-js/webgpu (segmented): 42.4 s | final log density per chain: js 232494.3 228615.4  python 232494.3 228615.4 | final positions vs python, max |diff| / spread per chain: 3.0e-6 1.2e-5 | rss 1706752 kB
+seed 3 (32 px): python 254s| chunk loop on jax-js/webgpu (segmented): 42.8 s | final log density per chain: js 228584.9 229210.6  python 228584.9 229210.6 | final positions vs python, max |diff| / spread per chain: 6.2e-6 7.1e-6 | rss 1732608 kB
+seed 4 (32 px): python 255s| chunk loop on jax-js/webgpu (segmented): 42.2 s | final log density per chain: js 210022.9 218942.6  python 210022.9 218942.6 | final positions vs python, max |diff| / spread per chain: 2.1e-6 2.7e-6 | rss 1708924 kB
+seed 5 (32 px): python 255s| chunk loop on jax-js/webgpu (segmented): 42.5 s | final log density per chain: js 226777.0 220703.3  python 226777.0 220703.3 | final positions vs python, max |diff| / spread per chain: 4.3e-6 3.9e-6 | rss 1688960 kB
+seed 6 (32 px): python 254s| chunk loop on jax-js/webgpu (segmented): 42.4 s | final log density per chain: js 213368.2 213884.2  python 213368.2 213884.1 | final positions vs python, max |diff| / spread per chain: 3.3e-6 2.9e-6 | rss 1695228 kB
+SEEDS-DONE

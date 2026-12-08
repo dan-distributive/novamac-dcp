@@ -380,3 +380,15 @@ VM cost tally (round 2; g4dn.xlarge on-demand ca-central-1 ~US$0.58/h, EBS negli
   So the DCP row-reduce kernel (jax-js-dcp/row-reduce.inc.js) is implicated. Its WGSL has no visible race
   (barriers in uniform control flow, each tree step touches disjoint slots). Next: capture one row-reduce
   dispatch's bound inputs in-run for a standalone repro.
+- 2026-12-08. Root cause of the WebGPU run-to-run variation: upstream jax-js float32 scatter-add (atomic
+  compare-and-swap add, scheduling-dependent sum order); bisected to dispatch #6943 of 14992 in call #2 with
+  all buffers fresh (notes/JAXJS-BUGS.md Bug 7, minimal repro tools/repro/scatter-determinism.js). Row-reduce
+  only changed the timing. Fix: jax-js-dcp patch `scatter-det` (updates summed per output in index order, as
+  XLA CPU and wasm), published as jax-js 0.1.40 after the pkg-live check with novamac-dcp 0.1.1: 32 px 3/3
+  identical 72.6-73.0 s 2.52-2.55 GB, 128 px 3/3 identical 105.9-108.2 s 3.39-3.49 GB (0.1.39 same VM:
+  71.5 s 2.50 GB, 97-107 s 3.39-3.47 GB, both varying). Row-reduce stopgap dropped.
+- 2026-12-08. Claim: with jax-js 0.1.40 the WebGPU seeds and 128 px still match Python. Repro: T4,
+  `SIZE=32 DEVS=webgpu bash tools/seeds.sh 1 2 3 4 5 6` (notes/par/seeds-32-jaxjs0140.txt); `node live.js
+  ../kernels/pack-128p webgpu --segment` twice. Result: confirmed: 12/12 chains equal Python's final log
+  densities, positions 2.1e-6 to 1.2e-5 of the spread, 42-43 s per seed; 128 px 296250.7 / 252637.6 both
+  runs (Python 296251.3 / 252638.0; was 296250.6 / 252637.6), 82-83 s, 3.37 GB.

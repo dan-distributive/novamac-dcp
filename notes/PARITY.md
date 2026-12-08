@@ -302,3 +302,14 @@ the x86 FFT mode, WebGPU on the T4, seeds.sh and the 128 px rerun are not done a
   x86 FFT port's extra eager ops (float64 FMA) overflowed the stack at 32 px on wasm ("Maximum call stack
   size exceeded"). Now a loop. 16 px x86-mode wasm runs (32195.8 / 34268.3, = Python). Needs the same
   change in the jax-js-dcp source before the next jax-js package.
+- 2026-12-07. Package check (coordinator request), T4 WebGPU, live people data, `node pkg-live.js . <base>
+  <size> <object> 3` with navigator.gpu from dawn.node. Published novamac-dcp 0.1.0 + jax-js 0.1.38:
+  32 px object 7 [98747.3046875, 91698.6640625] 126.0 s 2.54 GB; 128 px object 2 [698377.3125,
+  628473.875] 143.7 s 3.33 GB. Scratch package from HEAD (make-package.js, 8 modules, ducc-fft on by
+  default) with the same jax-js: 32 px [98747.3203125, 91698.65625] 128.0 s 3.69 GB; 128 px [698377.1875,
+  628473.8125] 305.2 s 7.88 GB (seeds.sh running on the same VM: times inflated, memory not). The next
+  package moves WebGPU results in the low digits and, on WebGPU, costs ~2.4x memory at 128 px (x86 lazy
+  FFT with Dekker FMAs and barriers).
+
+VM cost tally (round 2; g4dn.xlarge on-demand ca-central-1 ~US$0.58/h, EBS negligible):
+- i-02b7cc7d634a8e45c g4dn.xlarge (T4), SG sg-0883d32bbe946893f, up 2026-12-07 23:08 UTC, running.

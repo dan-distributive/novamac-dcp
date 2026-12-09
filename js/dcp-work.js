@@ -67,7 +67,8 @@ async function novamacWork(datum, arg)
         const device = await requestDevice.call(this, desc);
         const L = device.limits;
         gpuInfo.limits = { buffer: L.maxBufferSize, binding: L.maxStorageBufferBindingSize,
-          storagePerStage: L.maxStorageBuffersPerShaderStage, workgroup: L.maxComputeInvocationsPerWorkgroup };
+          storagePerStage: L.maxStorageBuffersPerShaderStage, workgroup: L.maxComputeInvocationsPerWorkgroup,
+          uniformAlign: L.minUniformBufferOffsetAlignment, uniformBinding: L.maxUniformBufferBindingSize };
         device.addEventListener('uncapturederror', (e) =>
         {
           if (gpuInfo.errors.length < 5)
@@ -77,6 +78,20 @@ async function novamacWork(datum, arg)
         return device;
       };
       GPUAdapter.prototype.__novamacWrapped = true;
+      // a mapped range shorter than asked (seen as an out-of-bounds TypedArray.set in jax-js's combineUniforms on iOS)
+      if (globalThis.GPUBuffer && GPUBuffer.prototype.getMappedRange && !GPUBuffer.prototype.__novamacWrapped)
+      {
+        const gmr = GPUBuffer.prototype.getMappedRange;
+        GPUBuffer.prototype.getMappedRange = function (offset, size)
+        {
+          const r = gmr.apply(this, arguments);
+          const want = size === undefined ? this.size - (offset || 0) : size;
+          if (r && r.byteLength !== want && (gpuInfo.shortMaps = gpuInfo.shortMaps || []).length < 5)
+            gpuInfo.shortMaps.push({ bufferSize: this.size, offset: offset || 0, size: size === undefined ? null : size, got: r.byteLength, usage: this.usage });
+          return r;
+        };
+        GPUBuffer.prototype.__novamacWrapped = true;
+      }
     }
     // Optional jax-js / novamac switches from the job (e.g. {__jaxRowReduce: false}) to bisect a device's failure;
     // only these two prefixes are accepted, and the defaults stand when the job sends none.

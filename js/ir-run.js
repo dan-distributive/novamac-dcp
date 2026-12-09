@@ -324,7 +324,12 @@ function makeRules(jax)
     sin: un(np.sin), cos: un(np.cos), tan: un(np.tan), tanh: un(np.tanh), atan2: bin(np.arctan2),
     sqrt: un(np.sqrt), rsqrt: un((x) => np.reciprocal(np.sqrt(x))), cbrt: un(np.cbrt),
     logistic: un(jax.nn.sigmoid), erf: un(lax.erf), erfc: un(lax.erfc), square: un((x) => np.multiply(x.ref, x)),
-    integer_pow: ([x], p) => [intPow(x, p.y)], pow: bin(np.power), is_finite: un(np.isfinite),
+    integer_pow: ([x], p) => [intPow(x, p.y)], pow: bin(np.power),
+    // float32 is_finite from the bits (exponent not all ones): WebKit compiles WGSL with fast math, which may fold
+    // isinf/isnan-style checks to constants, so novamac's `bound = inf` no-op fold turned every coordinate to NaN
+    // on Safari. Same boolean everywhere else. Off: globalThis.__novamacFiniteBits = false
+    is_finite: ([x]) => [x.dtype === 'float32' && globalThis.__novamacFiniteBits !== false
+      ? np.notEqual(np.bitwiseAnd(core.bitcast(x, 'int32'), 0x7f800000), 0x7f800000) : np.isfinite(x)],
     eq: bin(np.equal), ne: bin(np.notEqual), lt: bin(np.less), le: bin(np.lessEqual),
     gt: bin(np.greater), ge: bin(np.greaterEqual),
     and: logical(np.logicalAnd, np.bitwiseAnd), or: logical(np.logicalOr, np.bitwiseOr),
@@ -762,6 +767,17 @@ function makeInterpreter(jax, blob)
         throw new Error(`${e.prim}: ${outs.length} outputs, expected ${e.out.length}`);
       if (top && onEqn)
         onEqn(e, outs);
+      // diagnostics, off by default: per equation, a device-side count of non-finite float32 outputs computed
+      // from the bits (immune to fast-math folding); the caller reads the counts after the call
+      const chk = globalThis.__novamacEqnCheck;
+      if (Array.isArray(chk) && chk.length < 40000)
+        outs.forEach((o, i) =>
+        {
+          if (o && !(o instanceof Pair) && o.dtype === 'float32')
+            chk.push({ prim: e.prim, out: i, shape: o.shape, ins: e.in.map((a) => (typeof a === 'string' ? a : 'lit')),
+              id: e.out[i] && e.out[i].id,
+              bad: np.sum(np.equal(np.bitwiseAnd(core.bitcast(o.ref, 'int32'), 0x7f800000), 0x7f800000)) });
+        });
       e.out.forEach((o, i) =>
       {
         if (left.get(o.id))
@@ -826,7 +842,8 @@ function makeInterpreter(jax, blob)
       sg.ins = ins;
       sg.outs = outs;
       const sub = { invars: ins.map((id) => ({ id })), consts: [], eqns: sg.eqns, outvars: outs };
-      sg.fn = jax.jit((...xs) => run(sub, xs, []));
+      // __novamacNoJit: each primitive as its own kernel (debugging a device that miscompiles fused kernels)
+      sg.fn = globalThis.__novamacNoJit === true ? (...xs) => run(sub, xs, []) : jax.jit((...xs) => run(sub, xs, []));
     });
     segCache.set(body, segs);
     return segs;
@@ -941,7 +958,7 @@ function compile(jax, ir, blob, opts = {})
   const consts = ir.consts.map((c) => sharedConst(jax, blob, c));
   const segment = opts.segment ?? ENV.IR_SEGMENT === '1';
   const inner = (ws, cs, xs) => (segment ? runSegmented : run)(ir, [...ws, ...xs], cs);
-  const jitted = opts.jit === false || segment ? inner : jax.jit(inner);
+  const jitted = opts.jit === false || segment || globalThis.__novamacNoJit === true ? inner : jax.jit(inner);
   return {
     weights, consts,
     call: (...xs) => jitted(weights.map((w) => w.ref), consts.map((c) => c.ref), xs),

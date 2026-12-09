@@ -151,13 +151,42 @@ async function novamacWork(datum, arg)
       let calls = 0;
       K.call = async (logical, ins) =>
       {
+        // arg.findNonFiniteEqn: on the first call, count non-finite outputs per equation (no-jit mode)
+        const eqnMode = arg.findNonFiniteEqn && calls === 0;
+        if (eqnMode)
+        {
+          globalThis.__novamacNoJit = true;
+          globalThis.__novamacEqnCheck = [];
+        }
         const outs = await call(logical, ins);
+        if (eqnMode)
+        {
+          const chk = globalThis.__novamacEqnCheck;
+          globalThis.__novamacEqnCheck = null;
+          const flagged = new Set(), firsts = [];
+          for (const c of chk)
+          {
+            const nbad = (await c.bad.data())[0];
+            if (nbad > 0)
+            {
+              const fresh = !c.ins.some((a) => flagged.has(a));
+              if (c.id)
+                flagged.add(c.id);
+              if (firsts.length < 12 && (fresh || firsts.length < 3))
+                firsts.push({ eqn: chk.indexOf(c), prim: c.prim, shape: c.shape, nonFinite: nbad, fresh, ins: c.ins.slice(0, 4) });
+            }
+          }
+          nonFinite.push({ eqnsChecked: chk.length, firstNonFinite: firsts });
+        }
         const n = calls++;
         if (nonFinite.length < 4)
         {
           const outBad = outs.map((o) => bad(o.data));
+          // how many outputs came back entirely zero, and a peek at the first values (read-back check)
+          const zeros = outs.map((o) => (o.data && o.data.length && Array.prototype.every.call(o.data, (v) => v === 0) ? 1 : 0));
           if (outBad.some((c) => c > 0))
-            nonFinite.push({ call: n, logical, inputsBad: ins.map((x) => bad(x.data)), outputsBad: outBad,
+            nonFinite.push({ call: n, logical, inputsBad: ins.map((x) => bad(x.data)), outputsBad: outBad, allZero: zeros,
+              peek: outs.slice(0, 6).map((o) => Array.from(o.data.slice ? o.data.slice(0, 3) : [])),
               shapes: outs.map((o) => o.shape) });
         }
         return outs;

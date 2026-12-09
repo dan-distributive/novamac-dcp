@@ -43,6 +43,7 @@ async function novamacWork(datum, arg)
   // the first chunk includes compiling every kernel (tens of seconds): keep the scheduler informed
   const keepAlive = setInterval(() => progress(done), 15000);
   let stage = 'loading modules';
+  const gpuInfo = { errors: [] };
   try
   {
     // From a browser the modules come as one published package (arg.package, see make-package.js);
@@ -54,6 +55,27 @@ async function novamacWork(datum, arg)
     const { makeProvider } = load('./kernel-provider');
     const { runSample } = load('./setup-tail');
 
+    // Record the GPU's validation errors and key limits, so a slice that fails on an unfamiliar WebGPU stack
+    // (Safari/WebKit, iOS) says why. Passive: listeners only, nothing changes the computation.
+    if (globalThis.GPUAdapter && GPUAdapter.prototype.requestDevice && !GPUAdapter.prototype.__novamacWrapped)
+    {
+      const requestDevice = GPUAdapter.prototype.requestDevice;
+      GPUAdapter.prototype.requestDevice = async function (desc)
+      {
+        const device = await requestDevice.call(this, desc);
+        const L = device.limits;
+        gpuInfo.limits = { buffer: L.maxBufferSize, binding: L.maxStorageBufferBindingSize,
+          storagePerStage: L.maxStorageBuffersPerShaderStage, workgroup: L.maxComputeInvocationsPerWorkgroup };
+        device.addEventListener('uncapturederror', (e) =>
+        {
+          if (gpuInfo.errors.length < 5)
+            gpuInfo.errors.push(String((e.error && e.error.message) || e.error || e).slice(0, 300));
+        });
+        device.lost.then((info) => { gpuInfo.lost = `${info.reason}: ${info.message}`.slice(0, 200); });
+        return device;
+      };
+      GPUAdapter.prototype.__novamacWrapped = true;
+    }
     // XLA-matching math (the parity mode) unless the job turns it off
     globalThis.__novamacAccurateMath = arg.accurate !== false;
     await jax.init();
@@ -152,7 +174,8 @@ async function novamacWork(datum, arg)
   {
     // say where it failed: one line of slice error is all the launcher sees
     const where = String((e && e.stack) || '').split('\n').slice(0, 4).map((l) => l.trim()).join(' | ');
-    throw new Error(`${stage}: ${(e && e.message) || e} [${where}]`);
+    const gpu = gpuInfo.limits || gpuInfo.errors.length || gpuInfo.lost ? ` gpu ${JSON.stringify(gpuInfo)}` : '';
+    throw new Error(`${stage}: ${(e && e.message) || e} [${where}]${gpu}`);
   }
   finally
   {

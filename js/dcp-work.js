@@ -68,7 +68,9 @@ async function novamacWork(datum, arg)
       const res = await fetch(url);
       if (!res.ok)
         throw new Error(`fetch ${url}: HTTP ${res.status}`);
-      const expected = Number(res.headers && res.headers.get && res.headers.get('content-length')) || null;
+      const header = (h) => (res.headers && res.headers.get ? res.headers.get(h) : null);
+      // a compressed response's Content-Length is the compressed size: no check then
+      const expected = header('content-encoding') ? null : Number(header('content-length')) || null;
       const body = kind === 'text' ? await res.text() : await res.arrayBuffer();
       const got = kind === 'text' ? new TextEncoder().encode(body).length : body.byteLength;
       const name = url.slice(url.lastIndexOf('/') + 1);

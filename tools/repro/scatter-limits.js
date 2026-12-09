@@ -37,12 +37,13 @@ const DAWN = process.env.DAWN_NODE || '/Users/dandesjardins/DCP/dcp-mac-worker/b
     const w = await run('wasm');
     let g; try { g = await run('webgpu'); } catch (e) { console.log(`${JSON.stringify(U)} -> ${JSON.stringify(O)} THREW ${e.message.slice(0, 120)}`); bad++; continue; }
     await new Promise((r) => setTimeout(r, 200));
-    let same = 0, maxRel = 0;
-    for (let i = 0; i < w.length; i++) { if (w[i] === g[i]) same++; maxRel = Math.max(maxRel, Math.abs(g[i] - w[i]) / (Math.abs(w[i]) + 1e-6)); }
-    const det = O.length + 3 <= Math.min(globalThis.__testDevice.limits.maxStorageBuffersPerShaderStage, globalThis.__jaxScatterMaxBuffers ?? Infinity);   // scatter-det fits: updates + indices + output + scratch
+    let same = 0, maxAbs = 0, scale = 0;
+    for (let i = 0; i < w.length; i++) { if (w[i] === g[i]) same++; maxAbs = Math.max(maxAbs, Math.abs(g[i] - w[i])); scale = Math.max(scale, Math.abs(w[i])); }
+    const maxRel = maxAbs / Math.max(scale, 1e-30);   // relative to the output's scale (an unordered float sum)
+    const det = O.length + 4 <= Math.min(globalThis.__testDevice.limits.maxStorageBuffersPerShaderStage, globalThis.__jaxScatterMaxBuffers ?? Infinity);   // scatter-det fits: updates + indices + output + 2 scratch
     const ok = det ? same === w.length : maxRel < 1e-4;
     if (!ok) bad++;
-    console.log(`${JSON.stringify(U)} -> ${JSON.stringify(O)}: ${(100 * same / w.length).toFixed(1)}% identical, max rel ${maxRel.toExponential(1)} (${det ? 'scatter-det' : 'atomic fallback'}) ${ok ? 'ok' : 'FAIL'}`);
+    console.log(`${JSON.stringify(U)} -> ${JSON.stringify(O)}: ${(100 * same / w.length).toFixed(1)}% identical, max err / scale ${maxRel.toExponential(1)} (${det ? 'scatter-det' : 'atomic fallback'}) ${ok ? 'ok' : 'FAIL'}`);
   }
   console.log(`limit ${LIMIT || 'adapter'} (device ${globalThis.__testDevice.limits.maxStorageBuffersPerShaderStage}): ${bad} failed, ${errors} WebGPU errors`);
   process.exit(bad || errors ? 1 : 0);

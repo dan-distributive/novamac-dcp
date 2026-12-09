@@ -76,6 +76,11 @@ async function novamacWork(datum, arg)
       };
       GPUAdapter.prototype.__novamacWrapped = true;
     }
+    // Optional jax-js / novamac switches from the job (e.g. {__jaxRowReduce: false}) to bisect a device's failure;
+    // only these two prefixes are accepted, and the defaults stand when the job sends none.
+    for (const [k, v] of Object.entries(arg.switches || {}))
+      if (/^__(jax|novamac)[A-Za-z0-9]+$/.test(k))
+        globalThis[k] = v;
     // XLA-matching math (the parity mode) unless the job turns it off
     globalThis.__novamacAccurateMath = arg.accurate !== false;
     await jax.init();

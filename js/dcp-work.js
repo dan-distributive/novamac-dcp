@@ -45,6 +45,7 @@ async function novamacWork(datum, arg)
   let stage = 'loading modules';
   const gpuInfo = { errors: [] };
   let nonFiniteReport = [];
+  const sizes = {};
   try
   {
     // From a browser the modules come as one published package (arg.package, see make-package.js);
@@ -90,9 +91,52 @@ async function novamacWork(datum, arg)
 
     // Downloads are checked against the server's Content-Length: browser sandboxes route fetch through a
     // polyfill, and a short or re-encoded body otherwise surfaces later as an out-of-bounds typed-array view.
-    const sizes = {};
     const get = async (url, kind) =>
     {
+      // Binaries come in 1 MiB ranges: in Safari's DCP sandbox a large binary body arrives with everything after
+      // its first MiB corrupted (size intact), so no single response may exceed that (roadmap constraints doc).
+      if (kind !== 'text' && arg.rangedFetch !== false)
+      {
+        const PART = 1048576;
+        const parts = [];
+        let total = 0;
+        for (let start = 0; ; start += PART)
+        {
+          const r = await fetch(url, { headers: { Range: `bytes=${start}-${start + PART - 1}` } });
+          if (r.status === 416 && start > 0)  // the file is an exact multiple of PART: done
+            break;
+          if (r.status === 200)  // the server ignored Range: use the whole body
+          {
+            if (start !== 0)
+              throw new Error(`fetch ${url}: range ${start} answered with the whole file`);
+            const whole = await r.arrayBuffer();
+            sizes[url.slice(url.lastIndexOf('/') + 1)] = `${whole.byteLength} (no ranges)`;
+            return whole;
+          }
+          if (r.status !== 206)
+            throw new Error(`fetch ${url}: HTTP ${r.status} for range ${start}`);
+          const part = new Uint8Array(await r.arrayBuffer());
+          if (part.length > PART)
+            throw new Error(`fetch ${url}: range ${start} gave ${part.length} bytes, more than asked`);
+          parts.push(part);
+          total += part.length;
+          if (part.length < PART)
+            break;
+        }
+        const out = new Uint8Array(total);
+        parts.reduce((at, p) => (out.set(p, at), at + p.length), 0);
+        const body = out.buffer;
+        const name = url.slice(url.lastIndexOf('/') + 1);
+        sizes[name] = `${total} in ${parts.length} ranges`;
+        if (arg.findNonFinite)
+        {
+          let h = 0x811c9dc5;
+          for (let i = 0; i < out.length; i++)
+            h = Math.imul(h ^ out[i], 16777619);
+          sizes[name] += ` fnv ${(h >>> 0).toString(16)}`;
+        }
+        return body;
+      }
       const res = await fetch(url);
       if (!res.ok)
         throw new Error(`fetch ${url}: HTTP ${res.status}`);
@@ -103,6 +147,29 @@ async function novamacWork(datum, arg)
       const got = kind === 'text' ? new TextEncoder().encode(body).length : body.byteLength;
       const name = url.slice(url.lastIndexOf('/') + 1);
       sizes[name] = expected === null ? got : `${got}/${expected}`;
+      if (arg.findNonFinite)
+      {
+        // FNV-1a over the bytes, to compare with the file on the server (is the download intact?)
+        const u8 = kind === 'text' ? new TextEncoder().encode(body) : new Uint8Array(body);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < u8.length; i++)
+          h = Math.imul(h ^ u8[i], 16777619);
+        sizes[name] += ` fnv ${(h >>> 0).toString(16)}`;
+        // for large binaries, which 1 MiB blocks differ: the first ones, as block:fnv (compared on the host)
+        if (kind !== 'text' && u8.length > 8 * 1048576)
+        {
+          const blocks = [];
+          for (let b = 0; b * 1048576 < u8.length && blocks.length < 40; b++)
+          {
+            let hb = 0x811c9dc5;
+            const end = Math.min(u8.length, (b + 1) * 1048576);
+            for (let i = b * 1048576; i < end; i++)
+              hb = Math.imul(hb ^ u8[i], 16777619);
+            blocks.push((hb >>> 0).toString(16));
+          }
+          sizes[name + ':blocks'] = blocks.join(',');
+        }
+      }
       if (expected !== null && got !== expected)
         throw new Error(`fetch ${name}: got ${got} bytes, the server sent ${expected} (download altered in this sandbox)`);
       return body;
@@ -241,7 +308,7 @@ async function novamacWork(datum, arg)
     // say where it failed: one line of slice error is all the launcher sees
     const where = String((e && e.stack) || '').split('\n').slice(0, 4).map((l) => l.trim()).join(' | ');
     const gpu = gpuInfo.limits || gpuInfo.errors.length || gpuInfo.lost ? ` gpu ${JSON.stringify(gpuInfo)}` : '';
-    const nf = nonFiniteReport.length ? ` nonFinite ${JSON.stringify(nonFiniteReport)}` : '';
+    const nf = (nonFiniteReport.length ? ` nonFinite ${JSON.stringify(nonFiniteReport.slice(0, 1))}` : '') + (arg.findNonFinite ? ` files ${JSON.stringify(sizes)}` : '');
     throw new Error(`${stage}: ${(e && e.message) || e} [${where}]${gpu}${nf}`);
   }
   finally

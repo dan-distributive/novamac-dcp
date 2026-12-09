@@ -315,10 +315,25 @@ function computeGroups()
     return [{ attachKey: 'global' }];
   return groups.map((g) => (g.attachSecret ? g : { attachKey: g.attachKey }));
 }
+// The last-entered API key and compute groups (keys and secrets) persist in this browser's localStorage, at Dan's
+// request; "forget saved credentials" clears them
 function saveGroups()
 {
-  // keys only: secrets stay in the form
-  localStorage.setItem('novamac:groups', JSON.stringify([...$('cgRows').children].map((r) => r.children[0].value.trim())));
+  localStorage.setItem('novamac:groups', JSON.stringify([...$('cgRows').children]
+    .map((r) => ({ key: r.children[0].value.trim(), secret: r.children[1].value.trim() }))));
+}
+function saveApiKey()
+{
+  localStorage.setItem('novamac:apiKey', $('apiKey').value.trim());
+}
+function forgetCredentials()
+{
+  localStorage.removeItem('novamac:groups');
+  localStorage.removeItem('novamac:apiKey');
+  $('apiKey').value = '';
+  $('cgRows').replaceChildren();
+  cgRow();
+  log('saved API key and compute groups forgotten');
 }
 function updateEstimate()
 {
@@ -866,7 +881,11 @@ async function start()
   let saved = [];
   try { saved = JSON.parse(localStorage.getItem('novamac:groups') || '[]'); }
   catch (e) { saved = []; }
-  (saved.length ? saved : ['']).forEach((k) => cgRow(k));
+  // entries are {key, secret}; older saves held keys only (strings)
+  (saved.length ? saved : ['']).forEach((g) => (typeof g === 'string' ? cgRow(g) : cgRow(g.key || '', g.secret || '')));
+  $('apiKey').value = localStorage.getItem('novamac:apiKey') || '';
+  $('apiKey').addEventListener('change', saveApiKey);
+  $('forgetCreds').addEventListener('click', forgetCredentials);
   try
   {
     state.catalogue = await getJson(`${DATA}catalogue.json`);

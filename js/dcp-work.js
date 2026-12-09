@@ -13,6 +13,30 @@
  */
 async function novamacWork(datum, arg)
 {
+  // Browser sandboxes hide AbortController (defined but undefined), while dcp-client's fetch polyfill tests
+  // `'AbortController' in self` and then calls `new AbortController()`; install a minimal one until that is fixed.
+  // The sandbox stores what is assigned to a hidden global, so the polyfill then sees this class.
+  if (typeof AbortController !== 'function')
+    self.AbortController = class AbortController
+    {
+      constructor()
+      {
+        const listeners = [];
+        this.signal = { aborted: false, reason: undefined, onabort: null,
+          addEventListener: (type, fn) => { if (type === 'abort') listeners.push(fn); },
+          removeEventListener: (type, fn) => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); },
+          throwIfAborted() { if (this.aborted) throw this.reason; } };
+        this.abort = (reason) =>
+        {
+          if (this.signal.aborted)
+            return;
+          this.signal.aborted = true;
+          this.signal.reason = reason;
+          for (const fn of [...listeners, this.signal.onabort].filter(Boolean))
+            fn({ type: 'abort' });
+        };
+      }
+    };
   const t0 = Date.now();
   let done = 0;
   progress(0);

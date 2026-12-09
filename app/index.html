@@ -10,6 +10,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>novamac on DCP: supernova sampler</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg" />
 <meta name="description" content="Launch novamac, a supernova light-curve and host-galaxy sampler, on DCP GPUs from your browser." />
 <meta property="og:image" content="https://people.distributive.network/dandesjardins/jax-to-javascript/og.png" />
 <style>
@@ -204,6 +205,7 @@
       <div>
         <div class="field" style="grid-template-columns: 160px 1fr"><span>DCP API key</span>
           <input type="password" id="apiKey" placeholder="owns the job (leave blank for the wallet picker)" autocomplete="off" /></div>
+          <p class="help"><button class="link" type="button" id="forgetCreds">Forget saved credentials</button> (the API key and compute groups are remembered in this browser)</p>
         <div style="margin:12px 0 6px; font-size:14px">Compute groups</div>
         <div id="cgRows"></div>
         <button class="link" type="button" id="addCg">+ another group</button>

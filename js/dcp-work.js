@@ -44,6 +44,7 @@ async function novamacWork(datum, arg)
   const keepAlive = setInterval(() => progress(done), 15000);
   let stage = 'loading modules';
   const gpuInfo = { errors: [] };
+  let nonFiniteReport = [];
   try
   {
     // From a browser the modules come as one published package (arg.package, see make-package.js);
@@ -131,6 +132,37 @@ async function novamacWork(datum, arg)
       pack.state.rng = { data: Uint32Array.of(0, seed >>> 0), shape: [2] };
     stage = 'compiling and sampling';
     const K = makeProvider(jax, pack, { segment: Boolean(arg.segment) });
+    // Debug switch (arg.findNonFinite): report the first kernel calls whose outputs hold NaN or infinity,
+    // to locate a device whose WebGPU computes wrongly (e.g. Safari/WebKit). Host-side checks only.
+    const nonFinite = [];
+    nonFiniteReport = nonFinite;
+    if (arg.findNonFinite)
+    {
+      const call = K.call.bind(K);
+      const bad = (d) =>
+      {
+        let n = 0;
+        if (d && typeof d.length === 'number' && !(d instanceof Int32Array) && !(d instanceof Uint32Array) && !(d instanceof Uint8Array))
+          for (let i = 0; i < d.length; i++)
+            if (typeof d[i] === 'number' && !Number.isFinite(d[i]))
+              n++;
+        return n;
+      };
+      let calls = 0;
+      K.call = async (logical, ins) =>
+      {
+        const outs = await call(logical, ins);
+        const n = calls++;
+        if (nonFinite.length < 4)
+        {
+          const outBad = outs.map((o) => bad(o.data));
+          if (outBad.some((c) => c > 0))
+            nonFinite.push({ call: n, logical, inputsBad: ins.map((x) => bad(x.data)), outputsBad: outBad,
+              shapes: outs.map((o) => o.shape) });
+        }
+        return outs;
+      };
+    }
     const nChunks = pack.state.chunk_bounds.length;
     let chunk = 0;
     const log = [];
@@ -180,7 +212,8 @@ async function novamacWork(datum, arg)
     // say where it failed: one line of slice error is all the launcher sees
     const where = String((e && e.stack) || '').split('\n').slice(0, 4).map((l) => l.trim()).join(' | ');
     const gpu = gpuInfo.limits || gpuInfo.errors.length || gpuInfo.lost ? ` gpu ${JSON.stringify(gpuInfo)}` : '';
-    throw new Error(`${stage}: ${(e && e.message) || e} [${where}]${gpu}`);
+    const nf = nonFiniteReport.length ? ` nonFinite ${JSON.stringify(nonFiniteReport)}` : '';
+    throw new Error(`${stage}: ${(e && e.message) || e} [${where}]${gpu}${nf}`);
   }
   finally
   {

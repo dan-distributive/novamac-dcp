@@ -377,7 +377,8 @@ text(s, X0 + 0.06, 2.36, 5.5, 2.6, [
     "XLA's sequential order, every run identical, and faster (jax-js 0.1.40; upstream PR #274)",
     "x86 CPU: XLA's FFT (DUCC), its 16-lane sum, exp and multiply-add rules read from the machine code and "
     "reproduced: bit-exact on wasm",
-    "Division on wasm: correctly rounded, as XLA's",
+    "GPU FFT: twiddles from a float64 table, error 204 to 12 ε at 128 px; with convolution and reduction "
+    "kernels, 17% faster and 0.6 GB less memory (jax-js 0.1.43, by community contributor jbemmel)",
 ], size=11.5, color=BODY, line=15, bullets=True)
 card(s, X0, 4.55, 5.6, 1.75)
 text(s, X0 + 0.24, 4.69, 5.1, 0.3, "Accept decisions matching JAX, 12 chains", size=13, bold=True, color=INK)
@@ -393,16 +394,16 @@ x2 = X0 + 6.1
 text(s, x2, 1.94, 5.5, 0.33, "Still different on the GPU, and why", size=15, bold=True, color=INK)
 left = [("GPU compilers relax maths", "Metal and Vulkan fuse a*b+c and reorder sums (about 70% plain). Exact "
                                       "steps use integer barriers; a strict mode belongs in Dawn"),
-        ("FFT", "XLA's exact FFT runs on wasm; on the GPU it doubled time and memory at 128 px for no visible gain"),
-        ("exp, log, pow, sqrt, divide", "the GPU vendor's built-ins, within 0.2 to 0.8 ε of XLA's"),
+        ("exp, log, pow, sqrt, divide", "the GPU vendor's built-ins, within 0.3 to 0.9 ε of XLA's"),
+        ("FFT order", "twiddles now accurate (3 to 12 ε); the butterfly order still differs from XLA's DUCC"),
         ("The reference moves too", "XLA's own FFT bits change with core count: one T4 type is the reference")]
 for i, (h, b) in enumerate(left):
     y = 2.36 + i * 1.08
     card(s, x2, y, 5.5, 0.96)
     text(s, x2 + 0.22, y + 0.1, 5.1, 0.3, h, size=12, bold=True, color=INK)
     text(s, x2 + 0.22, y + 0.4, 5.1, 0.55, b, size=10.5, color=BODY, line=13)
-footnote(s, 6.85, "128 px final log densities: 296250.7 / 252637.6 on WebGPU vs 296251.3 / 252638.0 in JAX (2e-6). "
-                  "Energy fix: totals kept as float32 pairs (proposed to novamac, issue #2). ε: float32 epsilon.")
+footnote(s, 6.85, "128 px, jax-js 0.1.43: final log densities 4448980.0 / 4372652.0 on WebGPU vs 4448979.0 / 4372652.0 in "
+                  "JAX (float32 spacing there is 0.5). Energy fix proposed to novamac (issue #2). ε: float32 epsilon.")
 order.append(s._element)
 
 # 6. Performance
@@ -559,9 +560,9 @@ s = new_slide()
 header(s, "Backup · parity ledger", "Where JAX and jax-js still differ, and by how much")
 ledger = [("Every other equation", "bit-exact with XLA", "wasm, x86 and Apple: pow, exp, FFT, division, sums, FMAs"),
           ("Conv (x86 only)", "0.9 ε", "XLA uses Eigen's GEMM; its order varies by position"),
-          ("FFT on WebGPU", "up to 5.3 ε", "jax-js's FFT; XLA's exact one is opt-in on GPU"),
-          ("Divide, sqrt on WebGPU", "0.6-0.8 ε", "the GPU divides by a reciprocal; vendor sqrt"),
-          ("exp, pow on WebGPU", "0.2-0.3 ε", "vendor built-ins; XLA's formulas run on wasm"),
+          ("FFT on WebGPU", "3 to 12 ε", "was 21 to 204: float64 twiddle table (jbemmel, jax-js 0.1.43)"),
+          ("Divide, sqrt on WebGPU", "0.6-0.9 ε", "the GPU divides by a reciprocal; vendor sqrt"),
+          ("exp, pow on WebGPU", "0.3-0.4 ε", "vendor built-ins; XLA's formulas run on wasm"),
           ("GPU fusion", "~70% plain", "Metal and Vulkan fuse a*b+c; integer barriers where exact"),
           ("Run to run", "fixed", "deterministic scatter-add, jax-js 0.1.40 (was: atomics)"),
           ("One wasm chain at 32 px", "one near-tie", "per-term drift after the energy fix (11/12 match)")]

@@ -419,3 +419,22 @@ VM cost tally (round 2; g4dn.xlarge on-demand ca-central-1 ~US$0.58/h, EBS negli
   120 s / 4.31 GB vs 0.1.40 103 s / 3.88 GB, identical results: to recover in 0.1.42.
 - VM: i-0431ddb78856612a2 g4dn.xlarge (pinned reference type, 4 vCPU), SG sg-073e09731b51c0040, up 2026-12-08
   16:54 UTC for the WebGPU breakdown and the 0.1.41 checks, terminated with its SG by the coordinator.
+- 2026-12-08/09. WebGPU error breakdown (approved). Repro: g4dn.xlarge T4 (pinned reference type, 4 vCPU),
+  seed 1 recorded at 32 and 128 px with REPLAY_EQN=make_log_parts_lambda; eqn-attr on WebGPU; forced drift
+  and live with one switch at a time (notes/par/breakdown/, run by /tmp/breakdown.sh). Results:
+  1. Per op (XLA inputs forced), the WebGPU FFT is the outlier: 21.4 eps max at 32 px, 203.9 at 128 px
+     (136 points); every other op <= 0.9 eps (conv, div, sqrt, mul, exp, pow).
+  2. Chunk runner, forced drift at 128 px (loglik worst median / p99 ULP over call groups): base 4/73, DUCC
+     FFT on 2/10, sum-order rule off 2/8, contraction off 4/73, division rewrite off 4/73; accurate math off
+     wrecks the prior (24 ULP median vs 4). At 32 px the switches move little and inconsistently.
+  3. End to end at 128 px (this recording's log density is ~4.4e6, float32 spacing 0.5 nat): base js
+     4448980.0 / 4372651.0 vs Python 4448979.0 / 4372652.0, i.e. 2 ULP of the total; positions 2.3e-5 / 3.1e-4
+     of the spread. DUCC on: identical finals at 192 s / 7.0 GB (base 65 s / 2.1 GB); contraction off:
+     identical; accurate math off: 2.5 nat worse. 32 px: every variant equals Python at print precision.
+  Verdict: the remaining 128 px "gap" is the float32 resolution of the totals, not error any switch removes.
+  Worth fixing: the WebGPU FFT twiddles (GPU cos/sin under relaxed precision): done as jax-js-dcp
+  fft-gpu-table (a float64-rounded table per size; Metal n=136 11.1 -> 1.9 eps, n=69 30.2 -> 3.0, no time
+  cost; tools/repro/fft-gpu-accuracy.js), next jax-js version. Not worth it on WebGPU: DUCC (3x time, 3.3x
+  memory, no visible gain), contraction and division rules (no measurable effect). Open: the arm-measured
+  sum-order rule may hurt against an x86 reference on WebGPU (128 px drift improves with it off, 32 px does
+  not); needs a repeat before changing.

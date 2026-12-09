@@ -409,3 +409,13 @@ VM cost tally (round 2; g4dn.xlarge on-demand ca-central-1 ~US$0.58/h, EBS negli
   the right yardstick for this change.
 - VM: i-0def7b3bb3e035fbe g4dn.2xlarge, SG sg-0cf5d7f602f9131e5, up 2026-12-08 12:13 UTC, runs done ~14:00,
   idle during a rate-limit stop, terminated ~16:45 UTC with its SG (~4.5 h, ~US$3.70).
+- 2026-12-08. jax-js 0.1.40's scatter-det bound 11 storage buffers for a float scatter with 4 index arrays
+  (novamac [2,8,N] -> [2,8,9,9], 28 calls per run), past Apple's 10: invalid pipeline on Metal, novamac 16 px
+  on Metal 32218.5 / 34304.0 vs Python 32195.8 / 34268.3. Found while building the GPU profiler. Fix (0.1.41):
+  one scratch binding, a clear pass, atomic fallback above the device limit. Regression test
+  tools/repro/scatter-limits.js (every novamac shape plus a 6-index case, at the device limit, at 8, and a
+  forced budget of 6). Metal 16 px after: 32195.8 / 34268.2, no WebGPU errors; T4 pkg-live 3/3 at 32 and
+  128 px. jax-js 0.1.41 published 2026-12-08 (coordinator, after these checks). Cost on an idle T4 at 128 px:
+  120 s / 4.31 GB vs 0.1.40 103 s / 3.88 GB, identical results: to recover in 0.1.42.
+- VM: i-0431ddb78856612a2 g4dn.xlarge (pinned reference type, 4 vCPU), SG sg-073e09731b51c0040, up 2026-12-08
+  16:54 UTC for the WebGPU breakdown and the 0.1.41 checks, terminated with its SG by the coordinator.

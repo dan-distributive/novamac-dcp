@@ -498,9 +498,12 @@ fn atomic_add_f16(
  *          add each output's updates from 0 in that order (XLA CPU's order: updates in index order). With 64
  *          or fewer updates per output on average, a parallel rank pass (each update counts the smaller
  *          indices in its range, cost k per update) and a per-output sum; above that, one workgroup per output
- *          bitonic-sorts its range in workgroup memory and sums it (cost k log^2 k over 256 threads). The
- *          last pass re-zeroes the counts, so there is no clear pass. Scratch buffers live in their own bind
- *          group (dcpScratch; one grow-only set per device, see below). Old path:
+ *          bitonic-sorts its range in workgroup memory and sums it (cost k log^2 k over 256 threads). A first
+ *          pass clears the counts (the scratch region is shared with other shapes). Scratch is one storage buffer in its
+ *          own bind group (dcpScratch; regions for counts, offsets, slots, block sums and the sorted indices,
+ *          accessed with atomicLoad/atomicStore so one binding serves every type; one grow-only buffer per
+ *          device, see below): Apple GPUs allow 10 storage buffers per stage, and with five scratch bindings a
+ *          scatter with 4 index arrays needed 11 (invalid pipeline on Metal in 0.1.40). Old path:
  *          globalThis.__jaxScatterAtomic = true.
  * @author  Dan Desjardins (with Claude)
  * @date    2026-12-08
@@ -510,7 +513,7 @@ function dcpScatterDet(device, type, { shape: outputShape, axis: indexedAxes, ou
   const updateView = View.create(type.inputShapes[0]);
   const indexViews = type.inputShapes.slice(1).map((shape2) => View.create(shape2));
   const indexRank = Math.max(...indexViews.map((view) => view.ndim));
-  const N = updateView.size, M = prod(outputShape), WG = 256;
+  const N = updateView.size, M = prod(outputShape), WG = 256, NB = Math.ceil(M / 1024);
   const freeUpdateDims = [...range(outDim), ...range(outDim + indexRank, updateView.ndim)];
   const outputView = View.create(outputShape);
   let freeDim = 0;
@@ -529,11 +532,14 @@ ${headerWgsl}
 @group(0) @binding(0) var<storage, read> updates: array<f32>;
 ${indexViews.map((_, i) => `@group(0) @binding(${i + 1}) var<storage, read> index_${i}: array<${dtypeToWgsl(type.inputDtypes[i + 1], true)}>;`).join("\n")}
 @group(0) @binding(${type.inputShapes.length}) var<storage, read_write> output: array<f32>;
-@group(1) @binding(0) var<storage, read_write> cnt: array<atomic<u32>>;
-@group(1) @binding(1) var<storage, read_write> off: array<u32>;
-@group(1) @binding(2) var<storage, read_write> slot: array<u32>;
-@group(1) @binding(3) var<storage, read_write> bsum: array<u32>;
-@group(1) @binding(4) var<storage, read_write> sorted: array<u32>;
+@group(1) @binding(0) var<storage, read_write> sc: array<atomic<u32>>;
+const CNT = 0u;
+const OFF = ${M}u;
+const SLOT = ${2 * M + 1}u;
+const BSUM = ${2 * M + 1 + N}u;
+const SORT = ${2 * M + 1 + N + NB}u;
+fn ld(i: u32) -> u32 { return atomicLoad(&sc[i]); }
+fn st(i: u32, v: u32) { atomicStore(&sc[i], v); }
 fn oidx(g: u32) -> i32 {
 ${loads.join("\n")}
   if (${bounds.join(" || ")}) { return -1; }
@@ -549,7 +555,6 @@ ${body}
 }`;
   // prefix sum over the M counts in blocks of 1024 (4 per thread): one pass writes each block's total, the
   // next adds the totals of the blocks before it and scans inside the block (coalesced loads, 8 tree steps)
-  const NB = Math.ceil(M / 1024);
   const blockHead = `${head}
 var<workgroup> part: array<u32, ${WG}>;
 @compute @workgroup_size(${WG})
@@ -559,12 +564,12 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
   let base = blk * 1024u + t * 4u;
   var v: array<u32, 4>;
   var s = 0u;
-  for (var j = 0u; j < 4u; j++) { let i = base + j; v[j] = select(0u, atomicLoad(&cnt[i]), i < ${M}u); s += v[j]; }
+  for (var j = 0u; j < 4u; j++) { let i = base + j; v[j] = select(0u, ld(CNT + i), i < ${M}u); s += v[j]; }
   part[t] = s;
   workgroupBarrier();`;
   const blockSum = `${blockHead}
   for (var w = ${WG / 2}u; w >= 1u; w = w / 2u) { if (t < w) { part[t] += part[t + w]; } workgroupBarrier(); }
-  if (t == 0u) { bsum[blk] = part[0]; }
+  if (t == 0u) { st(BSUM + blk, part[0]); }
 }`;
   const scan = `${blockHead}
   // inclusive Hillis-Steele scan of the per-thread sums
@@ -575,12 +580,12 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
     workgroupBarrier();
   }
   var run = part[t] - s;
-  for (var k = 0u; k < blk; k++) { run += bsum[k]; }
+  for (var k = 0u; k < blk; k++) { run += ld(BSUM + k); }
   for (var j = 0u; j < 4u; j++) {
     let i = base + j;
-    if (i < ${M}u) { off[i] = run; run += v[j]; atomicStore(&cnt[i], 0u); }
+    if (i < ${M}u) { st(OFF + i, run); run += v[j]; st(CNT + i, 0u); }
   }
-  if (blk == ${NB - 1}u && t == ${WG - 1}u) { off[${M}u] = run; }
+  if (blk == ${NB - 1}u && t == ${WG - 1}u) { st(OFF + ${M}u, run); }
 }`;
   const SMAX = 4096;
   const sortSum = `${head}
@@ -590,13 +595,13 @@ var<workgroup> kk: u32;
 fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t: u32) {
   let o = wg.x + wg.y * ${gridOffsetY}u;
   if (o >= ${M}u) { return; }
-  let a = off[o];
-  if (t == 0u) { kk = off[o + 1u] - a; }
+  let a = ld(OFF + o);
+  if (t == 0u) { kk = ld(OFF + o + 1u) - a; }
   let k = workgroupUniformLoad(&kk);
   if (k <= ${SMAX}u) {
     var p = 1u;
     while (p < k) { p = p * 2u; }
-    for (var i = t; i < p; i += ${WG}u) { keys[i] = select(0xffffffffu, slot[a + i], i < k); }
+    for (var i = t; i < p; i += ${WG}u) { keys[i] = select(0xffffffffu, ld(SLOT + a + i), i < k); }
     workgroupBarrier();
     for (var size = 2u; size <= p; size = size * 2u) {
       for (var stride = size / 2u; stride > 0u; stride = stride / 2u) {
@@ -615,7 +620,7 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
       var acc = 0.0;
       for (var i = 0u; i < k; i++) { acc = acc + updates[keys[i]]; }
       output[o] = acc;
-      atomicStore(&cnt[o], 0u);
+      st(CNT + o, 0u);
     }
   } else {
     // longer than workgroup memory: the same bitonic sort in global scratch, in this output's own region
@@ -623,7 +628,7 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
     var p = 1u;
     while (p < k) { p = p * 2u; }
     let z = 2u * a;
-    for (var i = t; i < p; i += ${WG}u) { sorted[z + i] = select(0xffffffffu, slot[a + i], i < k); }
+    for (var i = t; i < p; i += ${WG}u) { st(SORT + z + i, select(0xffffffffu, ld(SLOT + a + i), i < k)); }
     storageBarrier();
     workgroupBarrier();
     for (var size = 2u; size <= p; size = size * 2u) {
@@ -631,9 +636,9 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
         for (var i = t; i < p; i += ${WG}u) {
           let j = i ^ stride;
           if (j > i) {
-            let x = sorted[z + i];
-            let y = sorted[z + j];
-            if (((i & size) == 0u) == (x > y)) { sorted[z + i] = y; sorted[z + j] = x; }
+            let x = ld(SORT + z + i);
+            let y = ld(SORT + z + j);
+            if (((i & size) == 0u) == (x > y)) { st(SORT + z + i, y); st(SORT + z + j, x); }
           }
         }
         storageBarrier();
@@ -642,24 +647,26 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
     }
     if (t == 0u) {
       var acc = 0.0;
-      for (var i = 0u; i < k; i++) { acc = acc + updates[sorted[z + i]]; }
+      for (var i = 0u; i < k; i++) { acc = acc + updates[ld(SORT + z + i)]; }
       output[o] = acc;
-      atomicStore(&cnt[o], 0u);
+      st(CNT + o, 0u);
     }
   }
 }`;
   const grid = (n) => calculateGrid(Math.max(1, Math.ceil(n / WG)));
   const sh = (code, g) => ({ code: code.trim(), numInputs: type.inputShapes.length, numOutputs: 1, hasUniform: false,
-    passes: [{ grid: g }], dcpScratch: [4 * M, 4 * (M + 1), 4 * Math.max(N, 1), 4 * NB, 8 * Math.max(N, 1)] });
-  // cnt is all zeros between executions (fresh buffers are zeroed; pass 5 re-zeroes what pass 2 counted)
+    passes: [{ grid: g }], dcpScratch: [4 * (2 * M + 1 + N + NB + 2 * Math.max(N, 1))] });
   return [
+    // 0. clear the counts: the scratch buffer is shared by every scatter shape, so this region may hold
+    //    another shape's offsets or slots
+    sh(main(M, "  st(CNT + g, 0u);"), grid(M)),
     // 1. count the updates landing on each output (integer atomics: order-independent)
-    sh(main(N, "  let o = oidx(g);\n  if (o >= 0) { atomicAdd(&cnt[u32(o)], 1u); }"), grid(N)),
+    sh(main(N, "  let o = oidx(g);\n  if (o >= 0) { atomicAdd(&sc[CNT + u32(o)], 1u); }"), grid(N)),
     // 2. exclusive prefix sum of the counts into off, in blocks of 1024; counts reset to 0 for use as cursors
     sh(blockSum, calculateGrid(NB)),
     sh(scan, calculateGrid(NB)),
     // 3. place each update's index somewhere in its output's range (order within the range not yet fixed)
-    sh(main(N, "  let o = oidx(g);\n  if (o >= 0) { let p = off[u32(o)] + atomicAdd(&cnt[u32(o)], 1u); slot[p] = g; }"), grid(N)),
+    sh(main(N, "  let o = oidx(g);\n  if (o >= 0) { let p = ld(OFF + u32(o)) + atomicAdd(&sc[CNT + u32(o)], 1u); st(SLOT + p, g); }"), grid(N)),
     // 4. many updates per output (average > 64), one workgroup per output: sort the range's update indices
     //    (bitonic, in workgroup memory up to 4096, in global scratch beyond), then add the updates from 0 in that order
     //    (XLA CPU's order) and re-zero the count. Cost k log^2 k per output over 256 threads, where a rank
@@ -668,18 +675,18 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
       // 4'. few updates per output: rank each update by the smaller indices in its range (cost k per update)
       sh(main(N, `  let o = oidx(g);
   if (o < 0) { return; }
-  let a = off[u32(o)];
-  let b = off[u32(o) + 1u];
+  let a = ld(OFF + u32(o));
+  let b = ld(OFF + u32(o) + 1u);
   var r = 0u;
-  for (var k = a; k < b; k++) { if (slot[k] < g) { r += 1u; } }
-  sorted[a + r] = g;`), grid(N)),
+  for (var k = a; k < b; k++) { if (ld(SLOT + k) < g) { r += 1u; } }
+  st(SORT + a + r, g);`), grid(N)),
       // 5'. per output, add its updates from 0 in index order and re-zero the count
-      sh(main(M, `  let a = off[g];
-  let b = off[g + 1u];
+      sh(main(M, `  let a = ld(OFF + g);
+  let b = ld(OFF + g + 1u);
   var acc = 0.0;
-  for (var k = a; k < b; k++) { acc = acc + updates[sorted[k]]; }
+  for (var k = a; k < b; k++) { acc = acc + updates[ld(SORT + k)]; }
   output[g] = acc;
-  atomicStore(&cnt[g], 0u);`), grid(M)),
+  st(CNT + g, 0u);`), grid(M)),
     ]),
   ];
 }
@@ -703,7 +710,10 @@ function dcpScratchBg(device, exe, pipeline, sizes) {
 }
 function createScatter(device, type, { op, shape: outputShape, axis: indexedAxes, outDim, uniqueIndices }) {
   const dtype = type.inputDtypes[0];
-  if (op === "add" && !uniqueIndices && dtype === "float32" && globalThis.__jaxScatterAtomic !== true)
+  if (op === "add" && !uniqueIndices && dtype === "float32" && globalThis.__jaxScatterAtomic !== true &&
+    /* updates + index arrays + output + 1 scratch must fit the device's storage-buffer limit (WebGPU guarantees 8);
+       __jaxScatterMaxBuffers lowers the budget to test the atomic fallback */
+    type.inputShapes.length + 2 <= Math.min(device.limits.maxStorageBuffersPerShaderStage, globalThis.__jaxScatterMaxBuffers ?? Infinity))
     return dcpScatterDet(device, type, { shape: outputShape, axis: indexedAxes, outDim });
   const updateView = View.create(type.inputShapes[0]);
   const indexViews = type.inputShapes.slice(1).map((shape2) => View.create(shape2));

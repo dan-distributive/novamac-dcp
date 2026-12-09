@@ -42,6 +42,7 @@ async function novamacWork(datum, arg)
   progress(0);
   // the first chunk includes compiling every kernel (tens of seconds): keep the scheduler informed
   const keepAlive = setInterval(() => progress(done), 15000);
+  let stage = 'loading modules';
   try
   {
     // From a browser the modules come as one published package (arg.package, see make-package.js);
@@ -59,19 +60,38 @@ async function novamacWork(datum, arg)
     const device = arg.device || (globalThis.navigator && navigator.gpu ? 'webgpu' : 'wasm');
     jax.defaultDevice(device);
 
+    // Downloads are checked against the server's Content-Length: browser sandboxes route fetch through a
+    // polyfill, and a short or re-encoded body otherwise surfaces later as an out-of-bounds typed-array view.
+    const sizes = {};
     const get = async (url, kind) =>
     {
       const res = await fetch(url);
       if (!res.ok)
         throw new Error(`fetch ${url}: HTTP ${res.status}`);
-      return kind === 'text' ? res.text() : res.arrayBuffer();
+      const expected = Number(res.headers && res.headers.get && res.headers.get('content-length')) || null;
+      const body = kind === 'text' ? await res.text() : await res.arrayBuffer();
+      const got = kind === 'text' ? new TextEncoder().encode(body).length : body.byteLength;
+      const name = url.slice(url.lastIndexOf('/') + 1);
+      sizes[name] = expected === null ? got : `${got}/${expected}`;
+      if (expected !== null && got !== expected)
+        throw new Error(`fetch ${name}: got ${got} bytes, the server sent ${expected} (download altered in this sandbox)`);
+      return body;
     };
     const [kernelsJson, weights, stateJson, stateBin, objectBin] = await Promise.all([
       get(`${arg.base}/kernels.json`, 'text'), get(`${arg.base}/weights.bin`),
       get(`${datum.state}/state.json`, 'text'), get(`${datum.state}/state.bin`), get(`${datum.state}/object.bin`),
     ]);
+    stage = 'unpacking';
     const tLoad = Date.now();
-    const pack = openPack({ kernelsJson, weights, stateJson, stateBin, objectBin });
+    let pack;
+    try
+    {
+      pack = openPack({ kernelsJson, weights, stateJson, stateBin, objectBin });
+    }
+    catch (e)
+    {
+      throw new Error(`unpacking failed (${e.message}); downloaded bytes ${JSON.stringify(sizes)}`);
+    }
     // Sampler overrides: host-side settings the JS loop reads (step-size adaptation, save cadence), and the
     // sampler's random stream, replaced by jax.random.key(seed) at the step-size search. The schedule,
     // chain count and leapfrog steps are compiled into the kernels and cannot change here.
@@ -80,6 +100,7 @@ async function novamacWork(datum, arg)
     const seed = Number.isInteger(datum.seed) ? datum.seed : arg.seed;
     if (Number.isInteger(seed))
       pack.state.rng = { data: Uint32Array.of(0, seed >>> 0), shape: [2] };
+    stage = 'compiling and sampling';
     const K = makeProvider(jax, pack, { segment: Boolean(arg.segment) });
     const nChunks = pack.state.chunk_bounds.length;
     let chunk = 0;
@@ -94,6 +115,7 @@ async function novamacWork(datum, arg)
         progress(done);
       }
     });
+    stage = 'encoding results';
     const b64 = (f32) =>
     {
       const u8 = new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength);
@@ -123,6 +145,12 @@ async function novamacWork(datum, arg)
       gibbs_accept: trace.gibbs_accept,
       log,
     };
+  }
+  catch (e)
+  {
+    // say where it failed: one line of slice error is all the launcher sees
+    const where = String((e && e.stack) || '').split('\n').slice(0, 4).map((l) => l.trim()).join(' | ');
+    throw new Error(`${stage}: ${(e && e.message) || e} [${where}]`);
   }
   finally
   {

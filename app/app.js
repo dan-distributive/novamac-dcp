@@ -396,8 +396,9 @@ const RealBackend = {
     job.requires(PACKAGES);
     job.computeGroups = computeGroups();
     job.requirements.environment = { webgpu: true };
-    job.public = { name: `novamac: ${data.length} supernova slice${data.length > 1 ? 's' : ''}`,
-      description: 'novamac supernova sampler (CanDIAPL)', link: 'https://people.distributive.network/dandesjardins/novamac/' };
+    job.public = { name: '\u{1F31F} Supernova sampler',
+      description: 'Light curves and host galaxies of supernovae, with novamac on WebGPU (CanDIAPL)',
+      link: 'https://people.distributive.network/dandesjardins/jax-to-javascript/' };
     job.on('accepted', () => h.accepted(job.id));
     job.on('status', (s) => h.status(s));
     job.on('result', (ev) => h.result(ev.result, ev.sliceNumber));

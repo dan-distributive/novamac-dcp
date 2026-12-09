@@ -1,4 +1,4 @@
-// jax-js-dcp.js: @jax-js/jax 0.1.28 bundle with DCP patches: fast-immediate, tiled-matmul, batch-submit, batch-submit-end, batch-submit-release, shared-pass, bindgroup-cache, shared-pass-dispatch, shared-pass-flush, bindgroup-cache-fn, uniform-cache, uniform-cache-fn, eager-jit, jit-plan-zsb, jit-plan-malloc, jit-plan-exec, jit-plan-fn, jit-plan-call, pool-best-fit, pool-real-size, mem-counters, mem-counters-fn, fast-hash, simplify-cache, simplify-cache-fn, free-steps, jit-lookup, jit-drop-stop-gradient, jit-drop-stop-gradient-fn, split-free-views, split-free-views-fn, attn-routine-enum, attn-routine-prim, attn-shader, attn-shader-case, attn-bind, attn-trace-base, attn-trace-eval, attn-trace-jaxpr, attn-abstract, attn-jit, attn-impl, attn-jvp, attn-nn, attn-nn-gate, core-exports, wgsl-float-literal, wgsl-float-literal-f16, wgsl-float-literal-fn, jit-reindex-identity, jit-broadcast-same-shape, fft-twiddles, fft-twiddles-stage, fft-twiddles-radix, scatter-odometer, scatter-odometer-free, scatter-odometer-index, async-cache-inflight, wasm-instance-cache, jit-ctx-liveness, jit-const-share, jit-const-share-map, wasm-exact-madd, scatter-det, scatter-det-layout, scatter-det-bind
+// jax-js-dcp.js: @jax-js/jax 0.1.28 bundle with DCP patches: fast-immediate, tiled-matmul, batch-submit, batch-submit-end, batch-submit-release, shared-pass, bindgroup-cache, shared-pass-dispatch, shared-pass-flush, bindgroup-cache-fn, uniform-cache, uniform-cache-fn, eager-jit, jit-plan-zsb, jit-plan-malloc, jit-plan-exec, jit-plan-fn, jit-plan-call, pool-best-fit, pool-real-size, mem-counters, mem-counters-fn, fast-hash, simplify-cache, simplify-cache-fn, free-steps, jit-lookup, jit-drop-stop-gradient, jit-drop-stop-gradient-fn, split-free-views, split-free-views-fn, attn-routine-enum, attn-routine-prim, attn-shader, attn-shader-case, attn-bind, attn-trace-base, attn-trace-eval, attn-trace-jaxpr, attn-abstract, attn-jit, attn-impl, attn-jvp, attn-nn, attn-nn-gate, core-exports, wgsl-float-literal, wgsl-float-literal-f16, wgsl-float-literal-fn, jit-reindex-identity, jit-broadcast-same-shape, fft-twiddles, fft-twiddles-stage, fft-twiddles-radix, scatter-odometer, scatter-odometer-free, scatter-odometer-index, async-cache-inflight, wasm-instance-cache, jit-ctx-liveness, jit-const-share, jit-const-share-map, wasm-exact-madd, scatter-det, scatter-det-layout, scatter-det-bind, jbemmel-pr2-1, jbemmel-pr2-2, jbemmel-pr2-3, jbemmel-pr2-4, jbemmel-pr2-5, jbemmel-pr2-6, jbemmel-pr2-7, jbemmel-pr2-8, jbemmel-pr2-9, jbemmel-pr2-10, jbemmel-pr2-11, jbemmel-pr2-12, jbemmel-pr2-13, jbemmel-pr2-14, jbemmel-pr2-15, jbemmel-pr2-16, jbemmel-pr2-17, jbemmel-pr2-18, jbemmel-pr2-19, jbemmel-pr2-20, jbemmel-pr2-21, jbemmel-pr2-22, jbemmel-pr2-23, jbemmel-pr2-24, jbemmel-pr2-25, jbemmel-pr2-26, jbemmel-pr2-27, jbemmel-pr1-1, jbemmel-pr1-2
 var __realSetImmediate = globalThis.setImmediate;
 if (typeof __realSetImmediate === "function" && globalThis.__jaxFastImmediate === true) {
   let spinStart = 0, lastCall = 0;
@@ -498,13 +498,13 @@ fn atomic_add_f16(
  *          add each output's updates from 0 in that order (XLA CPU's order: updates in index order). With 64
  *          or fewer updates per output on average, a parallel rank pass (each update counts the smaller
  *          indices in its range, cost k per update) and a per-output sum; above that, one workgroup per output
- *          bitonic-sorts its range in workgroup memory and sums it (cost k log^2 k over 256 threads). A first
- *          pass clears the counts (the scratch region is shared with other shapes). Scratch is one storage buffer in its
- *          own bind group (dcpScratch; regions for counts, offsets, slots, block sums and the sorted indices,
- *          accessed with atomicLoad/atomicStore so one binding serves every type; one grow-only buffer per
- *          device, see below): Apple GPUs allow 10 storage buffers per stage, and with five scratch bindings a
- *          scatter with 4 index arrays needed 11 (invalid pipeline on Metal in 0.1.40). Old path:
- *          globalThis.__jaxScatterAtomic = true.
+ *          bitonic-sorts its range in workgroup memory and sums it (cost k log^2 k over 256 threads). The
+ *          last pass re-zeroes the counts, so none is needed first. Scratch is two storage buffers in their
+ *          own bind group (dcpScratch; one grow-only set per device, see below): the counts (atomic), and one
+ *          plain u32 buffer with regions for offsets, slots, block sums and sorted indices. With 4 index arrays
+ *          that is 8 storage buffers, WebGPU's guaranteed minimum; 0.1.40's five scratch bindings needed 11
+ *          (invalid on Metal, limit 10), and 0.1.41's single atomic buffer cost 16% time at novamac 128 px.
+ *          Above the device's limit the atomic kernel is used. Old path: globalThis.__jaxScatterAtomic = true.
  * @author  Dan Desjardins (with Claude)
  * @date    2026-12-08
  */
@@ -532,14 +532,15 @@ ${headerWgsl}
 @group(0) @binding(0) var<storage, read> updates: array<f32>;
 ${indexViews.map((_, i) => `@group(0) @binding(${i + 1}) var<storage, read> index_${i}: array<${dtypeToWgsl(type.inputDtypes[i + 1], true)}>;`).join("\n")}
 @group(0) @binding(${type.inputShapes.length}) var<storage, read_write> output: array<f32>;
-@group(1) @binding(0) var<storage, read_write> sc: array<atomic<u32>>;
+@group(1) @binding(0) var<storage, read_write> cnt: array<atomic<u32>>;
+@group(1) @binding(1) var<storage, read_write> sc: array<u32>;
 const CNT = 0u;
-const OFF = ${M}u;
-const SLOT = ${2 * M + 1}u;
-const BSUM = ${2 * M + 1 + N}u;
-const SORT = ${2 * M + 1 + N + NB}u;
-fn ld(i: u32) -> u32 { return atomicLoad(&sc[i]); }
-fn st(i: u32, v: u32) { atomicStore(&sc[i], v); }
+const OFF = 0u;
+const SLOT = ${M + 1}u;
+const BSUM = ${M + 1 + N}u;
+const SORT = ${M + 1 + N + NB}u;
+fn ld(i: u32) -> u32 { return sc[i]; }
+fn st(i: u32, v: u32) { sc[i] = v; }
 fn oidx(g: u32) -> i32 {
 ${loads.join("\n")}
   if (${bounds.join(" || ")}) { return -1; }
@@ -564,7 +565,7 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
   let base = blk * 1024u + t * 4u;
   var v: array<u32, 4>;
   var s = 0u;
-  for (var j = 0u; j < 4u; j++) { let i = base + j; v[j] = select(0u, ld(CNT + i), i < ${M}u); s += v[j]; }
+  for (var j = 0u; j < 4u; j++) { let i = base + j; v[j] = select(0u, atomicLoad(&cnt[i]), i < ${M}u); s += v[j]; }
   part[t] = s;
   workgroupBarrier();`;
   const blockSum = `${blockHead}
@@ -583,7 +584,7 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
   for (var k = 0u; k < blk; k++) { run += ld(BSUM + k); }
   for (var j = 0u; j < 4u; j++) {
     let i = base + j;
-    if (i < ${M}u) { st(OFF + i, run); run += v[j]; st(CNT + i, 0u); }
+    if (i < ${M}u) { st(OFF + i, run); run += v[j]; atomicStore(&cnt[i], 0u); }
   }
   if (blk == ${NB - 1}u && t == ${WG - 1}u) { st(OFF + ${M}u, run); }
 }`;
@@ -620,7 +621,7 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
       var acc = 0.0;
       for (var i = 0u; i < k; i++) { acc = acc + updates[keys[i]]; }
       output[o] = acc;
-      st(CNT + o, 0u);
+      atomicStore(&cnt[o], 0u);
     }
   } else {
     // longer than workgroup memory: the same bitonic sort in global scratch, in this output's own region
@@ -649,24 +650,21 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
       var acc = 0.0;
       for (var i = 0u; i < k; i++) { acc = acc + updates[ld(SORT + z + i)]; }
       output[o] = acc;
-      st(CNT + o, 0u);
+      atomicStore(&cnt[o], 0u);
     }
   }
 }`;
   const grid = (n) => calculateGrid(Math.max(1, Math.ceil(n / WG)));
   const sh = (code, g) => ({ code: code.trim(), numInputs: type.inputShapes.length, numOutputs: 1, hasUniform: false,
-    passes: [{ grid: g }], dcpScratch: [4 * (2 * M + 1 + N + NB + 2 * Math.max(N, 1))] });
+    passes: [{ grid: g }], dcpScratch: [4 * M, 4 * (M + 1 + N + NB + 2 * Math.max(N, 1))] });
   return [
-    // 0. clear the counts: the scratch buffer is shared by every scatter shape, so this region may hold
-    //    another shape's offsets or slots
-    sh(main(M, "  st(CNT + g, 0u);"), grid(M)),
     // 1. count the updates landing on each output (integer atomics: order-independent)
-    sh(main(N, "  let o = oidx(g);\n  if (o >= 0) { atomicAdd(&sc[CNT + u32(o)], 1u); }"), grid(N)),
+    sh(main(N, "  let o = oidx(g);\n  if (o >= 0) { atomicAdd(&cnt[u32(o)], 1u); }"), grid(N)),
     // 2. exclusive prefix sum of the counts into off, in blocks of 1024; counts reset to 0 for use as cursors
     sh(blockSum, calculateGrid(NB)),
     sh(scan, calculateGrid(NB)),
     // 3. place each update's index somewhere in its output's range (order within the range not yet fixed)
-    sh(main(N, "  let o = oidx(g);\n  if (o >= 0) { let p = ld(OFF + u32(o)) + atomicAdd(&sc[CNT + u32(o)], 1u); st(SLOT + p, g); }"), grid(N)),
+    sh(main(N, "  let o = oidx(g);\n  if (o >= 0) { let p = ld(OFF + u32(o)) + atomicAdd(&cnt[u32(o)], 1u); st(SLOT + p, g); }"), grid(N)),
     // 4. many updates per output (average > 64), one workgroup per output: sort the range's update indices
     //    (bitonic, in workgroup memory up to 4096, in global scratch beyond), then add the updates from 0 in that order
     //    (XLA CPU's order) and re-zero the count. Cost k log^2 k per output over 256 threads, where a rank
@@ -686,7 +684,7 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
   var acc = 0.0;
   for (var k = a; k < b; k++) { acc = acc + updates[ld(SORT + k)]; }
   output[g] = acc;
-  st(CNT + g, 0u);`), grid(M)),
+  atomicStore(&cnt[g], 0u);`), grid(M)),
     ]),
   ];
 }
@@ -711,9 +709,9 @@ function dcpScratchBg(device, exe, pipeline, sizes) {
 function createScatter(device, type, { op, shape: outputShape, axis: indexedAxes, outDim, uniqueIndices }) {
   const dtype = type.inputDtypes[0];
   if (op === "add" && !uniqueIndices && dtype === "float32" && globalThis.__jaxScatterAtomic !== true &&
-    /* updates + index arrays + output + 1 scratch must fit the device's storage-buffer limit (WebGPU guarantees 8);
+    /* updates + index arrays + output + 2 scratch must fit the device's storage-buffer limit (WebGPU guarantees 8);
        __jaxScatterMaxBuffers lowers the budget to test the atomic fallback */
-    type.inputShapes.length + 2 <= Math.min(device.limits.maxStorageBuffersPerShaderStage, globalThis.__jaxScatterMaxBuffers ?? Infinity))
+    type.inputShapes.length + 3 <= Math.min(device.limits.maxStorageBuffersPerShaderStage, globalThis.__jaxScatterMaxBuffers ?? Infinity))
     return dcpScatterDet(device, type, { shape: outputShape, axis: indexedAxes, outDim });
   const updateView = View.create(type.inputShapes[0]);
   const indexViews = type.inputShapes.slice(1).map((shape2) => View.create(shape2));
@@ -1347,13 +1345,75 @@ fn main(
     passes: [{ grid: calculateGrid(batches) }]
   }];
 }
-function fftUniform(phase, radix, prev, normalize) {
+function fftUniform(phase, radix, prev, normalize, tableOffset = 0, rootsOffset = 0) {
   return new Uint8Array(new Uint32Array([
     phase,
     radix,
     prev,
-    normalize ? 1 : 0
+    normalize ? 1 : 0,
+    tableOffset,
+    rootsOffset
   ]).buffer);
+}
+const dcpFftTables = new WeakMap();
+function dcpFftTable(device, n, { factors, inverse }) {
+  if (globalThis.__jaxFftTables === false || n <= 1 || device.limits.maxStorageBuffersPerShaderStage < 5) return null;
+  let length = n, span = 1;
+  const offsets = factors.map((radix) => {
+    const offset = length;
+    span *= radix;
+    length += 2 * span;
+    return offset;
+  });
+  const roots = new Map();
+  for (const radix of new Set(factors)) {
+    roots.set(radix, length);
+    length += 2 * radix;
+  }
+  const bytes = 4 * length;
+  if (bytes > Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize)) return null;
+  let cache = dcpFftTables.get(device);
+  if (!cache) dcpFftTables.set(device, cache = new Map());
+  const key = `${inverse}:${factors.join(",")}`;
+  let buffer = cache.get(key);
+  if (!buffer) {
+    buffer = device.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE, mappedAtCreation: true });
+    const mapped = buffer.getMappedRange(), perm = new Uint32Array(mapped, 0, n), twiddles = new Float32Array(mapped);
+    for (let index = 0; index < n; index++) {
+      let rest = index, stride = 1, reversed = 0;
+      for (const radix of factors) {
+        const digit = rest % radix;
+        rest = Math.floor(rest / radix);
+        stride *= radix;
+        reversed += digit * (n / stride);
+      }
+      perm[index] = reversed;
+    }
+    const angleScale = (inverse ? 2 : -2) * Math.PI;
+    let prev = 1;
+    for (const [stage, radix] of factors.entries()) {
+      const span = radix * prev;
+      for (let j = 0; j < prev; j++) {
+        for (let q = 0; q < radix; q++) {
+          const at = offsets[stage] + 2 * (j * radix + q);
+          const angle = angleScale * q * j / span;
+          twiddles[at] = Math.cos(angle);
+          twiddles[at + 1] = Math.sin(angle);
+        }
+      }
+      prev = span;
+    }
+    for (const [radix, offset] of roots) {
+      for (let k = 0; k < radix; k++) {
+        const angle = angleScale * k / radix;
+        twiddles[offset + 2 * k] = Math.cos(angle);
+        twiddles[offset + 2 * k + 1] = Math.sin(angle);
+      }
+    }
+    buffer.unmap();
+    cache.set(key, buffer);
+  }
+  return { buffer, offsets, roots };
 }
 function createFft(device, type, params) {
   const dtype = type.inputDtypes[0];
@@ -1366,6 +1426,40 @@ function createFft(device, type, params) {
   const workgroupSize = Math.min(256, findPow2(0, device.limits.maxComputeWorkgroupSizeX));
   const maxFactor = Math.max(1, ...params.factors);
   const angleScale = params.inverse ? "6.283185307179586" : "-6.283185307179586";
+  const table = dcpFftTable(device, n, params);
+  const twiddle = (q, radix, c, s, a) => table
+    ? `let ${a} = fft_params.table_offset + 2u * (j * ${radix} + ${q}); let ${c} = bitcast<f32>(fft_table[${a}]); let ${s} = bitcast<f32>(fft_table[${a} + 1u]);`
+    : `let ${a} = ${angleScale} * f32(${q} * j) / f32(span); let ${c} = cos(${a}); let ${s} = sin(${a});`;
+  /* fft-unroll: one switch case per distinct radix, the butterfly unrolled, its DFT matrix as f32 literals rounded
+     from float64 (quarter turns exact) instead of radix^2 sin/cos pairs per butterfly in f32 (n = 136 = 4 x 2 x 17:
+     the radix-17 pass did 306 sin/cos pairs per 17 outputs). The j-dependent twiddles use the table when available.
+     Off: globalThis.__jaxFftUnroll = false */
+  const fftLit = (sign, m, r) => {
+    const q4 = (4 * m) % r === 0 ? ((4 * m) / r) % 4 : -1;
+    const c = q4 >= 0 ? [1, 0, -1, 0][q4] : Math.cos((2 * Math.PI * m) / r);
+    const s = q4 >= 0 ? sign * [0, 1, 0, -1][q4] : sign * Math.sin((2 * Math.PI * m) / r);
+    return [wgslF32(c), wgslF32(s)];
+  };
+  const unrolled = globalThis.__jaxFftUnroll === false ? "" : [...new Set(params.factors)].filter((r) => r > 1 && r <= 32).map((r) => {
+    const sign = params.inverse ? 1 : -1, L = [];
+    L.push(`  case ${r}u: {`);
+    for (let q = 0; q < r; q++) {
+      L.push(`    let x${q}r = f32(output_real[start + ${q}u * fft_params.prev]); let x${q}i = f32(output_imag[start + ${q}u * fft_params.prev]);`);
+      if (q === 0) { L.push("    let y0r = x0r; let y0i = x0i;"); continue; }
+      L.push(`    ${twiddle(`${q}u`, `${r}u`, `c${q}`, `s${q}`, `a${q}`)}`);
+      L.push(`    let y${q}r = x${q}r * c${q} - x${q}i * s${q}; let y${q}i = x${q}r * s${q} + x${q}i * c${q};`);
+    }
+    for (let p = 0; p < r; p++) {
+      L.push("    {", "      var sr = 0.0; var si = 0.0;");
+      for (let q = 0; q < r; q++) {
+        const [c, sn] = fftLit(sign, (q * p) % r, r);
+        L.push(`      sr += y${q}r * ${c} - y${q}i * ${sn}; si += y${q}r * ${sn} + y${q}i * ${c};`);
+      }
+      L.push(`      output_real[start + ${p}u * fft_params.prev] = ${ty}(sr * scale); output_imag[start + ${p}u * fft_params.prev] = ${ty}(si * scale);`, "    }");
+    }
+    L.push("  }");
+    return L.join("\n");
+  }).join("\n");
   const digitReversal = params.factors.map((factor) => `
   digit = remaining % ${factor}u;
   remaining = remaining / ${factor}u;
@@ -1379,23 +1473,26 @@ ${headerWgsl}
 @group(0) @binding(1) var<storage, read> input_imag: array<${ty}>;
 @group(0) @binding(2) var<storage, read_write> output_real: array<${ty}>;
 @group(0) @binding(3) var<storage, read_write> output_imag: array<${ty}>;
+${table ? "@group(0) @binding(4) var<storage, read> fft_table: array<u32>;" : ""}
 
 struct FftParams {
   phase: u32,
   radix: u32,
   prev: u32,
   normalize: u32,
+  table_offset: u32,
+  roots_offset: u32,
 }
 
 @group(1) @binding(0) var<uniform> fft_params: FftParams;
 
 fn digit_reversed_index(index: u32) -> u32 {
+${table ? "  return fft_table[index];" : `
   var remaining = index;
   var stride = 1u;
   var reversed = 0u;
-  var digit = 0u;
-${digitReversal}
-  return reversed;
+  var digit = 0u;${digitReversal}
+  return reversed;`}
 }
 
 @compute @workgroup_size(${workgroupSize})
@@ -1427,14 +1524,15 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
   let start = batch * ${n}u + group * span + j;
   let scale = select(1.0, 1.0 / f32(${n}u), fft_params.normalize != 0u);
 
+  switch fft_params.radix {
+${unrolled}
+  default: {
   var scratch_real: array<f32, ${maxFactor}>;
   var scratch_imag: array<f32, ${maxFactor}>;
 
   for (var q = 0u; q < fft_params.radix; q++) {
     let idx = start + q * fft_params.prev;
-    let angle = ${angleScale} * f32(q * j) / f32(span);
-    let c = cos(angle);
-    let s = sin(angle);
+    ${twiddle("q", "fft_params.radix", "c", "s", "angle")}
     let xr = f32(output_real[idx]);
     let xi = f32(output_imag[idx]);
     scratch_real[q] = xr * c - xi * s;
@@ -1444,10 +1542,15 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
   for (var p = 0u; p < fft_params.radix; p++) {
     var sum_real = 0.0;
     var sum_imag = 0.0;
+${table ? "    var root = 0u;" : ""}
     for (var q = 0u; q < fft_params.radix; q++) {
-      let angle = ${angleScale} * f32(q * p) / f32(fft_params.radix);
+${table ? `      let at = fft_params.roots_offset + 2u * root;
+      let c = bitcast<f32>(fft_table[at]);
+      let s = bitcast<f32>(fft_table[at + 1u]);
+      let next_root = root + p;
+      root = select(next_root, next_root - fft_params.radix, next_root >= fft_params.radix);` : `      let angle = ${angleScale} * f32(q * p) / f32(fft_params.radix);
       let c = cos(angle);
-      let s = sin(angle);
+      let s = sin(angle);`}
       let xr = scratch_real[q];
       let xi = scratch_imag[q];
       sum_real += xr * c - xi * s;
@@ -1456,6 +1559,8 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let idx = start + p * fft_params.prev;
     output_real[idx] = ${ty}(sum_real * scale);
     output_imag[idx] = ${ty}(sum_imag * scale);
+  }
+  }
   }
 }
 `.trim();
@@ -1468,7 +1573,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     const radix = params.factors[i];
     passes.push({
       grid: calculateGrid(Math.ceil(batches * n / radix / workgroupSize)),
-      uniform: fftUniform(1, radix, prev, params.inverse && i === params.factors.length - 1)
+      uniform: fftUniform(1, radix, prev, params.inverse && i === params.factors.length - 1, table?.offsets[i], table?.roots.get(radix))
     });
     prev *= radix;
   }
@@ -1476,6 +1581,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     code,
     numInputs: 2,
     numOutputs: 2,
+    readOnlyBuffer: table?.buffer,
     hasUniform: true,
     passes
   }];
@@ -1959,6 +2065,7 @@ function dcpMatmulSpec(kernel) {
   if (n < 3 || shape[n - 1] !== re.size) return dcpNo(7);
   const expectedSrc = [...unravelAlu(shape.slice(0, -1), AluVar.gidx), AluVar.ridx].map((x) => x.simplify());
   const side = new Map();
+  let general = null;
   for (const g of gvs) {
     /* the last view is the logical [..., m, n, k] one; earlier views remap its flat index into memory */
     const v = last(g);
@@ -1967,7 +2074,11 @@ function dcpMatmulSpec(kernel) {
     const full = (d) => !v.mask || (v.mask[d][0] === 0 && v.mask[d][1] === shape[d]);
     const a = st[n - 2] === 0 && full(n - 2), b = st[n - 3] === 0 && full(n - 3);
     side.set(g, a && b ? "both" : a ? "A" : b ? "B" : null);
-    if (!side.get(g)) return dcpNo(9);
+    if (!side.get(g)) general = true;
+  }
+  if (general) {
+    general = globalThis.__jaxTiledConv !== false && dcpGeneralSides(gvs, shape, side);
+    if (!general) return dcpNo(9);
   }
   /* no gidx/ridx outside the inputs' own index expressions (iota, masks built from indices) */
   const bare = kernel.exp.rewrite((e) => (e.op === "GlobalView" ? AluExp.const(e.dtype, 0) : void 0));
@@ -1987,12 +2098,13 @@ function dcpMatmulSpec(kernel) {
     (s === "B" ? fb : fa).push(f);
   }
   if (!fb.length || !fa.some((f) => sideOf(f) === "A")) return dcpNo(12);
-  const M = shape[n - 3], N = shape[n - 2], K = shape[n - 1];
+  const sz = (ds) => ds.reduce((p, d) => p * shape[d], 1);
+  const M = general ? sz(general.mDims) : shape[n - 3], N = general ? sz(general.nDims) : shape[n - 2], K = shape[n - 1];
   if (M * N < 4096 || K < 16) return dcpNo(13);
   const mul = (fs) => fs.reduce((x, y) => AluExp.mul(x, y));
   const describe = (fs) => {
     const e = mul(fs);
-    if (e.op === "GlobalView" && e.arg[1].views.length === 1 && !e.arg[1].views[0].mask && e.arg[1].views[0].strides.every((x) => x >= 0)) {
+    if (!general && e.op === "GlobalView" && e.arg[1].views.length === 1 && !e.arg[1].views[0].mask && e.arg[1].views[0].strides.every((x) => x >= 0)) {
       const v = e.arg[1].views[0];
       return { direct: true, gid: e.arg[0], strides: v.strides, offset: v.offset, kFast: v.strides[n - 1] === 1 };
     }
@@ -2000,7 +2112,101 @@ function dcpMatmulSpec(kernel) {
     return { direct: false, exp: e, kFast: last(g).strides[n - 1] === 1 };
   };
   const isAcc = epi.op === "Variable" && epi.arg === "acc";
+  if (general) return { M, N, K, batch: general.bDims.map((d) => shape[d]), general, A: describe(fa), B: describe(fb), epi: isAcc ? null : epi };
   return { M, N, K, batch: shape.slice(0, n - 3), A: describe(fa), B: describe(fb), epi: isAcc ? null : epi };
+}
+/* tiled-conv load order: consecutive threads stage consecutive k when that walks memory with stride 1 more often
+   than consecutive rows do. The logical view's k stride says nothing about an im2col side (its k is (c, ky, kx));
+   the gather's real addresses do: sampled at interior points. 3x3 conv on the T1000: weights k-major, im2col
+   n-major, 5-25% faster than both k-major */
+function dcpKFast(e, P, K, NB, fallback) {
+  const idx = e.collect((x) => x.op === "GlobalIndex").map((x) => x.src[0]);
+  if (!idx.length) return fallback;
+  let sk = 0, si = 0;
+  try {
+    for (let t = 1; t < 32; t++) {
+      const c = { pb: (t * 5) % NB, pi: (t * 7919) % (P - 1), pk: (t * 7907) % (K - 1) };
+      for (const ix of idx) {
+        const a = ix.evaluate(c);
+        if (Math.abs(ix.evaluate({ ...c, pk: c.pk + 1 }) - a) <= 1) sk++;
+        if (Math.abs(ix.evaluate({ ...c, pi: c.pi + 1 }) - a) <= 1) si++;
+      }
+    }
+  } catch { return fallback; }
+  return sk === si ? fallback : sk > si;
+}
+/* tiled-conv: a convolution (forward, input gradient or weight gradient) is a contraction too, but its output axes
+   are interleaved ([b, o, h, w]: the input side varies along b, h, w and the weights along o), so the [..., m, n, k]
+   test above fails. Implicit GEMM: split the output axes into the batch axes (every input varies along them) and two
+   connected groups, M (the A side) and N (the B side, the group holding the output's stride-1 axis so writes stay
+   coalesced). Both sides are staged through the prologue path (the im2col gather, padding masks included, is
+   jax-js's own index expression, evaluated once per tile element instead of once per multiply-add). Products
+   commute exactly, so each output's sum is the same fma chain in k order as for any other tiled contraction.
+   Off: globalThis.__jaxTiledConv = false */
+function dcpGeneralSides(gvs, shape, side) {
+  const n = shape.length, last = (g) => g.arg[1].views[g.arg[1].views.length - 1];
+  const dims = [...Array(n - 1).keys()].filter((d) => shape[d] > 1);
+  const nz = new Map();
+  for (const g of gvs) {
+    const v = last(g);
+    const full = (d) => !v.mask || (v.mask[d][0] === 0 && v.mask[d][1] === shape[d]);
+    nz.set(g, new Set(dims.filter((d) => !(v.strides[d] === 0 && full(d)))));
+  }
+  const bDims = dims.filter((d) => gvs.every((g) => nz.get(g).has(d)));
+  const rest = dims.filter((d) => !bDims.includes(d));
+  /* union-find over the non-batch axes: two axes read by the same input are on the same side */
+  const parent = new Map(rest.map((d) => [d, d]));
+  const find = (d) => (parent.get(d) === d ? d : find(parent.get(d)));
+  for (const g of gvs) {
+    const ds = rest.filter((d) => nz.get(g).has(d));
+    for (const d of ds.slice(1)) parent.set(find(d), find(ds[0]));
+  }
+  const roots = [...new Set(rest.map(find))];
+  if (roots.length !== 2) return null;
+  const nRoot = find(rest[rest.length - 1]);
+  const nDims = rest.filter((d) => find(d) === nRoot), mDims = rest.filter((d) => find(d) !== nRoot);
+  for (const g of gvs) {
+    const ds = rest.filter((d) => nz.get(g).has(d));
+    side.set(g, ds.length === 0 ? "both" : find(ds[0]) === nRoot ? "B" : "A");
+  }
+  return { bDims, mDims, nDims, shape: shape.slice(0, -1) };
+}
+/* Split pure gather expressions by where their coordinates are available. Loads stay inside the masked fetch. */
+function dcpTileGather(exp) {
+  // Dependency bits distinguish output coordinates, reduction coordinates, and expressions that stay in the fetch.
+  const output = 1, reduction = 2, fetch = 4;
+  const deps = new Map();
+  const dependencies = (e) => {
+    if (!deps.has(e)) {
+      let own = e.op === "GlobalIndex" || (e.src.length && isFloatDtype(e.dtype)) ? fetch : 0;
+      if (e.op === "Special") {
+        if (e.arg[0] === "pk") own = reduction;
+        if (e.arg[0] === "pb" || e.arg[0] === "pi") own = output;
+      }
+      deps.set(e, e.src.reduce((mask, s) => mask | dependencies(s), own));
+    }
+    return deps.get(e);
+  };
+  dependencies(exp);
+  const byOutput = [], byK = [], replacements = new Map();
+  const visit = (e) => {
+    const dep = deps.get(e);
+    if (replacements.has(e)) return replacements.get(e);
+    let value;
+    if (e.src.length && (dep === output || dep === reduction)) {
+      const group = dep === output ? byOutput : byK;
+      const name = `dcp_${dep}_${group.length}`;
+      group.push({ name, exp: e });
+      value = AluExp.variable(e.dtype, name);
+    } else {
+      const src = e.src.map(visit);
+      value = src.every((s, i) => s === e.src[i]) ? e : new AluExp(e.op, e.dtype, src, e.arg);
+    }
+    replacements.set(e, value);
+    return value;
+  };
+  const body = visit(exp);
+  return { body, byOutput, byK };
 }
 function dcpTiledMatmulSource(device, kernel, mm) {
   const { M, N, K, batch, A, B, epi } = mm;
@@ -2017,6 +2223,13 @@ function dcpTiledMatmulSource(device, kernel, mm) {
   const tiles = Math.ceil(M / BM) * Math.ceil(N / BN) * NB;
   const sk = globalThis.__jaxMmSplitK !== false && Math.min(M, N) <= 32 && tiles < 40 && K >= 256 && Math.ceil(M / 16) * Math.ceil(N / 16) * NB > tiles;
   if (sk) { RM = RN = 1; BM = BN = 16; BK = 64; }
+  // For this tile, one warp spans the contiguous output axis and each thread computes a 4x4 register tile.
+  // A single thread writes each A vector so there are no concurrent component stores.
+  const gatheredVec = globalThis.__jaxConvVector !== false && !!mm.general && BM === 32 && BN === 128 && BK === 8;
+  const lanesN = gatheredVec ? 32 : 16, lanesM = 256 / lanesN;
+  if (gatheredVec) { RM = BM / lanesM; RN = BN / lanesN; }
+  const vecPitch = BM / 4 + 1;
+  const vecWriters = BM * BK / 4;
   const AP = BM + 1, BP = BN + 1;
   const TM = Math.ceil(M / BM), TN = Math.ceil(N / BN);
   const total = TM * TN * NB;
@@ -2030,7 +2243,7 @@ function dcpTiledMatmulSource(device, kernel, mm) {
     uni.push(u);
     return u;
   };
-  const inline = globalThis.__jaxMmUniform === false;
+  const inline = globalThis.__jaxMmUniform === false || (!!mm.general && globalThis.__jaxConvUniform !== true);
   const Uu = (value) => (inline ? `${value}u` : `uniforms.${U(value).name}`);
   const inlineS = inline || globalThis.__jaxMmUniformStrides === false;
   const Us = (value) => (inlineS ? `${value}u` : Uu(value));
@@ -2041,17 +2254,47 @@ function dcpTiledMatmulSource(device, kernel, mm) {
   /* prologue sides: gidx becomes output (b, m, 0) for A or (b, 0, n) for B, ridx = k; ranged specials let simplify
      fold the flat-index div/mod into plain addressing */
   const pro = {};
+  const hoistGather = !!mm.general && !sk && globalThis.__jaxConvHoist !== false;
+  const prefetch = !!mm.general && !sk && globalThis.__jaxConvPrefetch !== false;
+  const gathers = {};
   const sp = (nm, n) => AluExp.special("int32", nm, n), c32 = (v) => AluExp.const("int32", v);
   const pbM = AluExp.mul(sp("pb", NB), c32(M));
+  /* general (tiled-conv) layout: output axes in any order; flat output index = sum of coordinate x row-major stride */
+  const gen = mm.general;
+  const ostr = gen && gen.shape.map((_, d) => gen.shape.slice(d + 1).reduce((a, b) => a * b, 1));
+  const flatOf = (parts) => {
+    let e = c32(0);
+    for (const [dims, v] of parts) {
+      const cs = dims.length === 1 ? [v] : unravelAlu(dims.map((d) => gen.shape[d]), v);
+      dims.forEach((d, i) => { e = AluExp.add(e, AluExp.mul(cs[i], c32(ostr[d]))); });
+    }
+    return e;
+  };
+  const offWgsl = (v, dims) => {
+    if (!dims.length) return "0u";
+    let p = 1;
+    const terms = [];
+    for (let i = dims.length - 1; i >= 0; i--) {
+      const s = gen.shape[dims[i]];
+      terms.push(`${i === 0 ? (p === 1 ? v : `(${v} / ${p}u)`) : p === 1 ? `(${v} % ${s}u)` : `((${v} / ${p}u) % ${s}u)`} * ${ostr[dims[i]]}u`);
+      p *= s;
+    }
+    return terms.join(" + ");
+  };
   for (const [name, s] of [["A", A], ["B", B]]) {
     if (s.direct) continue;
-    const pg = name === "A" ? AluExp.mul(AluExp.add(pbM, sp("pi", M)), c32(N)) : AluExp.add(AluExp.mul(pbM, c32(N)), sp("pi", N));
-    pro[name] = lift(s.exp.substitute({ gidx: pg, ridx: sp("pk", K) }).rewriteGlobalViews().simplify());
+    const pg = gen ? flatOf([[gen.bDims, sp("pb", NB)], [name === "A" ? gen.mDims : gen.nDims, sp("pi", name === "A" ? M : N)]]) :
+      name === "A" ? AluExp.mul(AluExp.add(pbM, sp("pi", M)), c32(N)) : AluExp.add(AluExp.mul(pbM, c32(N)), sp("pi", N));
+    const pe = s.exp.substitute({ gidx: pg, ridx: sp("pk", K) }).rewriteGlobalViews().simplify();
+    if (gen) s.kFast = dcpKFast(pe, name === "A" ? M : N, K, NB, s.kFast);
+    pro[name] = lift(pe);
+    if (hoistGather) gathers[name] = dcpTileGather(pro[name]);
   }
   /* epilogue: elementwise maths on the sum (e.g. + residual), gidx = flat output index */
   if (epi) pro.E = lift(epi.substitute({ gidx: AluExp.variable("int32", "pg"), acc: AluExp.variable("float32", "pacc") }).rewriteGlobalViews().simplify());
   const nd = nb + 3;
   const uM = Uu(M), uN = Uu(N), uK = globalThis.__jaxMmUniformK === false ? `${K}u` : Uu(K), uTN = Uu(TN), uTM = Uu(TM), uTotal = Uu(total), uGX = Uu(gridX), uMN = Uu(M * N);
+  const oIdx = gen ? "offC + dcpOffM(m) + dcpOffN(n)" : `offC + m * ${uN} + n`;
   const uOffA = Us(A.direct ? A.offset : 0), uOffB = Us(B.direct ? B.offset : 0);
   const uAm = A.direct ? Us(A.strides[nd - 3]) : "", uAk = A.direct ? Us(A.strides[nd - 1]) : "";
   const uBk = B.direct ? Us(B.strides[nd - 1]) : "", uBn = B.direct ? Us(B.strides[nd - 2]) : "";
@@ -2086,26 +2329,111 @@ function dcpTiledMatmulSource(device, kernel, mm) {
   for (const s of [A, B]) if (s.direct) used[s.gid] = "float32";
   for (let i = 0; i < nargs; i++) wb.emit(`@group(0) @binding(${i}) var<storage, read> ${args[i]} : array<${(v4 && i === B.gid) || (a4 && i === A.gid) ? "vec4<f32>" : dtypeToWgsl(used[i] ?? "float32", true)}>;`);
   wb.emit(`@group(0) @binding(${nargs}) var<storage, read_write> result : array<f32>;`);
-  wb.emit(aS ? `var<workgroup> As : array<f32, ${BK * BM}>;` : a4 ? `var<workgroup> As : array<vec4<f32>, ${BK * WA}>;` : `var<workgroup> As : array<f32, ${BK * AP}>;`,
+  wb.emit(gatheredVec ? `var<workgroup> As : array<vec4<f32>, ${BK * vecPitch}>;` : aS ? `var<workgroup> As : array<f32, ${BK * BM}>;` : a4 ? `var<workgroup> As : array<vec4<f32>, ${BK * WA}>;` : `var<workgroup> As : array<f32, ${BK * AP}>;`,
     bS ? `var<workgroup> Bs : array<f32, ${BK * 128}>;` : v4 ? `var<workgroup> Bs : array<vec4<f32>, ${BK * 32}>;` : `var<workgroup> Bs : array<f32, ${BK * BP}>;`);
   for (const [name, e] of Object.entries(pro)) {
-    wb.emit("", name === "E" ? "fn proE(pg : i32, pacc : f32) -> f32 {" : `fn pro${name}(pb : i32, pi : i32, pk : i32) -> f32 {`, wb.pushIndent);
+    const gather = gathers[name];
+    const values = gather ? [...gather.byOutput, ...gather.byK] : [];
+    const params = values.map(({ name, exp }) => `, ${name} : ${dtypeToWgsl(exp.dtype)}`).join("");
+    wb.emit("", name === "E" ? "fn proE(pg : i32, pacc : f32) -> f32 {" : `fn pro${name}(pb : i32, pi : i32, pk : i32${params}) -> f32 {`, wb.pushIndent);
     const gen = new WgslExpCodegen(wb, args);
-    gen.countReferences(e);
-    wb.emit(`return ${strip1(gen.run(e))};`, wb.popIndent, "}");
+    const body = gather?.body ?? e;
+    gen.countReferences(body);
+    wb.emit(`return ${strip1(gen.run(body))};`, wb.popIndent, "}");
   }
+  if (gen) wb.emit("", `fn dcpOffM(v : u32) -> u32 { return ${offWgsl("v", gen.mDims)}; }`, `fn dcpOffN(v : u32) -> u32 { return ${offWgsl("v", gen.nDims)}; }`);
   wb.emit("", "@compute @workgroup_size(256)");
   wb.emit("fn main(@builtin(workgroup_id) wg : vec3<u32>, @builtin(local_invocation_index) li : u32) {", wb.pushIndent);
   wb.emit(`let wid = wg.y * ${uGX} + wg.x;`, `if (wid >= ${uTotal}) { return; }`);
   wb.emit(`let tn = wid % ${uTN};`, `let tm = (wid / ${uTN}) % ${uTM};`, `let bflat = wid / (${uTN} * ${uTM});`, "var bt = bflat;");
-  wb.emit(`var offA = ${uOffA};`, `var offB = ${uOffB};`, `let offC = bflat * ${uMN};`);
+  wb.emit(`var offA = ${uOffA};`, `var offB = ${uOffB};`, gen ? `let offC = ${offWgsl("bflat", gen.bDims)};` : `let offC = bflat * ${uMN};`);
   for (let d = nb - 1; d >= 0; d--) {
     const [size, sa, sb] = uBatch[d];
     wb.emit(`{ let i = bt % ${size}; bt = bt / ${size}; offA += i * ${sa}; offB += i * ${sb}; }`);
   }
-  wb.emit("let tx = li % 16u;", "let ty = li / 16u;", v4 ? `var acc : array<vec4<f32>, ${RM * 2}>;` : `var acc : array<f32, ${sk ? 4 : RM * RN}>;`);
+  wb.emit(`let tx = li % ${lanesN}u;`, `let ty = li / ${lanesN}u;`, v4 ? `var acc : array<vec4<f32>, ${RM * 2}>;` : `var acc : array<f32, ${sk ? 4 : RM * RN}>;`);
   if (sk) wb.emit("let ks = ty / 4u;", "let sy = ty % 4u;");
+  const convSlots = [];
+  const emitGatherValues = (values, suffix, replacements) => {
+    const codegen = new WgslExpCodegen(wb, args, `${suffix}Tmp`);
+    const expressions = values.map(({ name, exp }) => [name + suffix, exp.rewrite((e) => {
+      if (e.op === "Special" && Object.hasOwn(replacements, e.arg[0]))
+        return AluExp.special(e.dtype, replacements[e.arg[0]], e.arg[1]);
+    })]);
+    for (const [, exp] of expressions) codegen.countReferences(exp);
+    for (const [name, exp] of expressions) wb.emit(`let ${name} = ${strip1(codegen.run(exp))};`);
+    return expressions.map(([name]) => name);
+  };
+  if (hoistGather || prefetch || gatheredVec) {
+    for (const [name, side, width, pitch, tile] of [["A", A, BM, AP, "tm"], ["B", B, BN, BP, "tn"]]) {
+      const gather = gathers[name];
+      const rows = new Map(), columns = new Map();
+      const vecSide = gatheredVec && name === "A";
+      for (let i = 0; i < (vecSide ? 4 : width * BK / 256); i++) {
+        const index = vecSide ? "li" : `(li + ${i * 256}u)`;
+        const rowWidth = vecSide ? width / 4 : width;
+        const rowGroup = side.kFast ? `${index} / ${BK}u` : `${index} % ${rowWidth}u`;
+        const row = vecSide ? `(${rowGroup}) * 4u + ${i}u` : rowGroup;
+        const col = side.kFast ? `${index} % ${BK}u` : `${index} / ${rowWidth}u`;
+        // Tile widths divide 256, so the coordinate along the leading axis repeats across slots.
+        const rowKey = vecSide || side.kFast ? i : 0, colKey = vecSide || side.kFast ? 0 : i;
+        if (!rows.has(rowKey)) {
+          const id = `${name}r${rowKey}`;
+          wb.emit(`let ${id} = ${row};`, `let ${id}Out = ${tile} * ${width}u + ${id};`);
+          const hoisted = emitGatherValues(gather?.byOutput ?? [], id, { pb: "i32(bflat)", pi: `i32(${id}Out)` });
+          rows.set(rowKey, { id, hoisted });
+        }
+        if (!columns.has(colKey)) {
+          const id = `${name}k${colKey}`;
+          wb.emit(`let ${id} = ${col};`);
+          columns.set(colKey, { id, values: gather?.byK ?? [] });
+        }
+        const id = `${name}Next${i}`;
+        wb.emit(`var ${id} : f32;`);
+        convSlots.push({ name, id, row: rows.get(rowKey), col: columns.get(colKey), pitch, bound: name === "A" ? uM : uN });
+      }
+    }
+  }
+  const fetch = (base) => {
+    const columns = new Map();
+    for (const { name, id, row, col, bound } of convSlots) {
+      if (!columns.has(col)) {
+        const k = `${col.id}In`;
+        wb.emit(`let ${k} = ${base} + ${col.id};`);
+        const hoisted = emitGatherValues(col.values, k, { pk: `i32(${k})` });
+        columns.set(col, [k, ...hoisted]);
+      }
+      const [k, ...hoisted] = columns.get(col), out = `${row.id}Out`;
+      const params = [`i32(bflat)`, `i32(${out})`, `i32(${k})`, ...row.hoisted, ...hoisted].join(", ");
+      const active = gatheredVec && name === "A" ? `li < ${vecWriters}u && ` : "";
+      wb.emit(`${id} = 0.0; if (${active}${out} < ${bound} && ${k} < ${uK}) { ${id} = pro${name}(${params}); }`);
+    }
+  };
+  const commit = () => {
+    if (gatheredVec) {
+      const [first, ...rest] = convSlots.filter(({ name }) => name === "A");
+      const components = [first, ...rest].map(({ id }) => id).join(", ");
+      wb.emit(`if (li < ${vecWriters}u) { As[${first.col.id} * ${vecPitch}u + ${first.row.id} / 4u] = vec4<f32>(${components}); }`);
+    }
+    for (const { name, id, row, col, pitch } of convSlots) {
+      if (!gatheredVec || name !== "A") wb.emit(`${name}s[${col.id} * ${pitch}u + ${row.id}] = ${id};`);
+    }
+  };
+  if (prefetch) {
+    // Prime workgroup memory once. The next slice stays in thread-local values until readers finish.
+    fetch("0u");
+    commit();
+    wb.emit("workgroupBarrier();");
+  }
   wb.emit(`for (var k0 = 0u; k0 < ${uK}; k0 += ${BK}u) {`, wb.pushIndent);
+  if (prefetch) {
+    wb.emit(`let nextK = k0 + ${BK}u;`, `if (nextK < ${uK}) {`, wb.pushIndent);
+    fetch("nextK");
+    wb.emit(wb.popIndent, "}");
+  } else if (convSlots.length) {
+    fetch("k0");
+    commit();
+  }
   /* A tile: BM rows (m) x BK (k); B tile: BK (k) x BN cols (n). Consecutive threads walk the stride-1 axis */
   const loadA = (i) => {
     const idx = `li + ${i * 256}u`;
@@ -2130,7 +2458,7 @@ function dcpTiledMatmulSource(device, kernel, mm) {
       `  var x = vec4<f32>(0.0); if (gm < ${uM} && gk < ${uK}) { x = in${A.gid}[(offA + gm + gk * ${uAk}) / 4u]; } As[c * ${WA}u + q] = x; }`];
   };
   if (a4) for (let i = 0; i < BM * BK / 4 / 256; i++) wb.emit(...loadA4(i));
-  else for (let i = 0; i < BM * BK / 256; i++) wb.emit(...loadA(i));
+  else if (!convSlots.length) for (let i = 0; i < BM * BK / 256; i++) wb.emit(...loadA(i));
   const loadB4 = (i) => [`{ let idx = li + ${i * 256}u; let r = idx / 32u; let c = idx % 32u; let gk = k0 + r; let gn = tn * 128u + c * 4u;`,
     `  var x = vec4<f32>(0.0); if (gk < ${uK} && gn < ${uN}) { x = in${B.gid}[(offB + gk * ${uBk} + gn) / 4u]; } Bs[r * 32u + c] = x; }`];
   const loadB4T = (i) => [`{ let idx = li + ${i * 256}u; let nn = idx / ${BK / 4}u; let c = (idx % ${BK / 4}u) * 4u; let gk = k0 + c; let gn = tn * 128u + nn;`,
@@ -2138,18 +2466,19 @@ function dcpTiledMatmulSource(device, kernel, mm) {
     ...[0, 1, 2, 3].map((t) => `  Bs[(c + ${t}u) * 128u + nn] = x[${t}];`), "}"];
   if (v4 && B.kFast) for (let i = 0; i < BK * 32 / 256; i++) wb.emit(...loadB4T(i));
   else if (v4) for (let i = 0; i < BK * 32 / 256; i++) wb.emit(...loadB4(i));
-  else for (let i = 0; i < BK * BN / 256; i++) wb.emit(...loadB(i));
+  else if (!convSlots.length) for (let i = 0; i < BK * BN / 256; i++) wb.emit(...loadB(i));
   if (sk) {
     wb.emit("workgroupBarrier();", "for (var j = 0u; j < 16u; j++) {", wb.pushIndent, "let kk = ks * 16u + j;", "let b = Bs[kk * 17u + tx];");
     for (let i = 0; i < 4; i++) wb.emit(`acc[${i}] = fma(As[kk * 17u + sy + ${4 * i}u], b, acc[${i}]);`);
     wb.emit(wb.popIndent, "}", "workgroupBarrier();", wb.popIndent, "}");
     for (let i = 0; i < 4; i++) wb.emit(`As[ks * 256u + (sy + ${4 * i}u) * 16u + tx] = acc[${i}];`);
     wb.emit("workgroupBarrier();", "{ let s = As[li] + As[256u + li] + As[512u + li] + As[768u + li];",
-      `  let m = tm * 16u + ty; let n = tn * 16u + tx; if (m < ${uM} && n < ${uN}) { let o = offC + m * ${uN} + n; result[o] = ${epi ? "proE(i32(o), s)" : "s"}; } }`);
+      `  let m = tm * 16u + ty; let n = tn * 16u + tx; if (m < ${uM} && n < ${uN}) { let o = ${oIdx}; result[o] = ${epi ? "proE(i32(o), s)" : "s"}; } }`);
     wb.emit(wb.popIndent, "}");
     return { code: wb.toString(), numInputs: nargs, numOutputs: 1, hasUniform: uni.length > 0, passes: [{ grid: [gridX, gridY], uniform: uni.length ? uniformsData(uni) : void 0 }] };
   }
-  wb.emit("workgroupBarrier();", `for (var kk = 0u; kk < ${BK}u; kk++) {`, wb.pushIndent);
+  if (!prefetch) wb.emit("workgroupBarrier();");
+  wb.emit(`for (var kk = 0u; kk < ${BK}u; kk++) {`, wb.pushIndent);
   if (v4) {
     const v4at = (arr, base) => `vec4<f32>(${[0, 1, 2, 3].map((t) => `${arr}[${base} + ${t}u]`).join(', ')})`;
     if (bS) wb.emit(`let b0 = ${v4at('Bs', 'kk * 128u + tx * 4u')};`, `let b1 = ${v4at('Bs', 'kk * 128u + 64u + tx * 4u')};`);
@@ -2164,18 +2493,25 @@ function dcpTiledMatmulSource(device, kernel, mm) {
       wb.emit(`{ let a = vec4<f32>(As[kk * ${AP}u + ty + ${16 * i}u]); acc[${2 * i}] = fma(a, b0, acc[${2 * i}]); acc[${2 * i + 1}] = fma(a, b1, acc[${2 * i + 1}]); }`);
   } else {
     wb.emit(`var a : array<f32, ${RM}>;`, `var b : array<f32, ${RN}>;`);
-    for (let i = 0; i < RM; i++) wb.emit(`a[${i}] = As[kk * ${AP}u + ty + ${16 * i}u];`);
-    for (let j = 0; j < RN; j++) wb.emit(`b[${j}] = Bs[kk * ${BP}u + tx + ${16 * j}u];`);
+    if (gatheredVec) wb.emit(`let av = As[kk * ${vecPitch}u + ty];`);
+    for (let i = 0; i < RM; i++) wb.emit(gatheredVec ? `a[${i}] = av[${i}];` : `a[${i}] = As[kk * ${AP}u + ty + ${lanesM * i}u];`);
+    for (let j = 0; j < RN; j++) wb.emit(`b[${j}] = Bs[kk * ${BP}u + tx + ${lanesN * j}u];`);
     for (let i = 0; i < RM; i++)
       for (let j = 0; j < RN; j++) wb.emit(`acc[${i * RN + j}] = fma(a[${i}], b[${j}], acc[${i * RN + j}]);`);
   }
-  wb.emit(wb.popIndent, "}", "workgroupBarrier();", wb.popIndent, "}");
+  wb.emit(wb.popIndent, "}", "workgroupBarrier();");
+  if (prefetch) {
+    wb.emit(`if (nextK >= ${uK}) { break; }`);
+    commit();
+    wb.emit("workgroupBarrier();");
+  }
+  wb.emit(wb.popIndent, "}");
   for (let i = 0; i < RM; i++)
     for (let j = 0; j < RN; j++) {
-      const col = v4 ? `${64 * (j >> 2)}u + tx * 4u + ${j & 3}u` : `tx + ${16 * j}u`;
+      const col = v4 ? `${64 * (j >> 2)}u + tx * 4u + ${j & 3}u` : `tx + ${lanesN * j}u`;
       const av = v4 ? `acc[${2 * i + (j >> 2)}][${j & 3}]` : `acc[${i * RN + j}]`;
-      const row = a4 ? `${64 * (i >> 2)}u + ty * 4u + ${i & 3}u` : `ty + ${16 * i}u`;
-      wb.emit(`{ let m = tm * ${BM}u + ${row}; let n = tn * ${BN}u + ${col}; if (m < ${uM} && n < ${uN}) { let o = offC + m * ${uN} + n; result[o] = ${epi ? `proE(i32(o), ${av})` : av}; } }`);
+      const row = a4 ? `${64 * (i >> 2)}u + ty * 4u + ${i & 3}u` : gatheredVec ? `ty * 4u + ${i}u` : `ty + ${lanesM * i}u`;
+      wb.emit(`{ let m = tm * ${BM}u + ${row}; let n = tn * ${BN}u + ${col}; if (m < ${uM} && n < ${uN}) { let o = ${oIdx}; result[o] = ${epi ? `proE(i32(o), ${av})` : av}; } }`);
     }
   wb.emit(wb.popIndent, "}");
   return { code: wb.toString(), numInputs: nargs, numOutputs: 1, hasUniform: uni.length > 0, passes: [{ grid: [gridX, gridY], uniform: uni.length ? uniformsData(uni) : void 0 }] };
@@ -2212,12 +2548,23 @@ function dcpRowReduceSpec(kernel) {
   if (re.epilogue.some((e) => e.op === "Special" || (e.op === "Variable" && e.arg !== "acc" && e.arg !== "gidx"))) return null;
   return { L: re.size >= 2048 ? 128 : re.size >= 512 ? 64 : 32 };
 }
-function dcpRowReduceSource(device, kernel, rr) {
-  const re = kernel.reduction, nargs = kernel.nargs, L = rr.L, G = 256 / L;
+function dcpSplitReduceSpec(device, kernel) {
+  const re = kernel.reduction;
+  if (!re || re.size < 256 || kernel.size === 0 || kernel.size >= 8192) return null;
+  if (device.limits.maxComputeWorkgroupSizeX < 256 || device.limits.maxComputeInvocationsPerWorkgroup < 256) return null;
+  if (!["float32", "float16", "int32", "uint32", "bool"].includes(re.dtype)) return null;
+  if (kernel.exp.some((e) => e.op === "Special" || (e.op === "Variable" && e.arg !== "ridx" && e.arg !== "gidx"))) return null;
+  if (re.epilogue.some((e) => e.op === "Special" || (e.op === "Variable" && e.arg !== "acc" && e.arg !== "gidx"))) return null;
+  return { L: 256, split: true };
+}
+function dcpRowReduceSource(device, kernel, { L, split = false }) {
+  const re = kernel.reduction, nargs = kernel.nargs, G = 256 / L;
+  const ty = dtypeToWgsl(re.dtype), resultTy = dtypeToWgsl(kernel.dtype, true);
   const args = Array.from({ length: nargs }, (_, i) => `in${i}`);
-  const pg = AluExp.variable("int32", "pg");
-  const ex = kernel.exp.substitute({ gidx: pg, ridx: AluExp.variable("int32", "pr") }).rewriteGlobalViews().simplify();
-  const ep = re.epilogue.substitute({ gidx: pg, acc: AluExp.variable("float32", "pacc") }).rewriteGlobalViews().simplify();
+  const pg = split ? AluExp.special("int32", "pg", kernel.size) : AluExp.variable("int32", "pg");
+  const pr = split ? AluExp.special("int32", "pr", re.size) : AluExp.variable("int32", "pr");
+  const ex = AluExp.cast(re.dtype, kernel.exp).substitute({ gidx: pg, ridx: pr }).rewriteGlobalViews().simplify();
+  const ep = re.epilogue.substitute({ gidx: pg, acc: AluExp.variable(re.dtype, "pacc") }).rewriteGlobalViews().simplify();
   const wgs = Math.ceil(kernel.size / G);
   const [gridX, gridY] = calculateGrid(wgs);
   const wb = new WgslBuilder();
@@ -2225,24 +2572,34 @@ function dcpRowReduceSource(device, kernel, rr) {
   const used = Array.from({ length: nargs }, () => null);
   for (const e of [ex, ep]) e.fold((x) => { if (x.op === "GlobalIndex") used[x.arg[0]] = x.dtype; });
   for (let i = 0; i < nargs; i++) wb.emit(`@group(0) @binding(${i}) var<storage, read> ${args[i]} : array<${dtypeToWgsl(used[i] ?? "float32", true)}>;`);
-  wb.emit(`@group(0) @binding(${nargs}) var<storage, read_write> result : array<f32>;`);
-  wb.emit("var<workgroup> red : array<f32, 256>;");
-  for (const [name, e, sig] of [["dcpRx", ex, "pg : i32, pr : i32"], ["dcpRe", ep, "pg : i32, pacc : f32"]]) {
-    wb.emit("", `fn ${name}(${sig}) -> f32 {`, wb.pushIndent);
+  wb.emit(`@group(0) @binding(${nargs}) var<storage, read_write> result : array<${resultTy}>;`);
+  wb.emit(`var<workgroup> red : array<${ty}, 256>;`);
+  const unroll = split && re.size >= 4 * L ? 4 : 1;
+  for (const [name, e, sig] of [["dcpRx", ex, "pg : i32, pr : i32"], ["dcpRe", ep, `pg : i32, pacc : ${ty}`]]) {
+    wb.emit("", `fn ${name}(${sig}) -> ${dtypeToWgsl(e.dtype)} {`, wb.pushIndent);
     const gen = new WgslExpCodegen(wb, args);
     gen.countReferences(e);
-    wb.emit(`return f32(${strip1(gen.run(e))});`, wb.popIndent, "}");
+    wb.emit(`return ${strip1(gen.run(e))};`, wb.popIndent, "}");
   }
   const op = (a, b) => reduceOpWgsl(re.op, re.dtype, a, b);
   wb.emit("", "@compute @workgroup_size(256)");
   wb.emit("fn main(@builtin(workgroup_id) wg : vec3<u32>, @builtin(local_invocation_index) li : u32) {", wb.pushIndent);
   wb.emitPhonyAssignments(args);
   wb.emit(`let lane = li % ${L}u;`, `let rrow = (wg.y * ${gridX}u + wg.x) * ${G}u + li / ${L}u;`, `let rok = rrow < ${kernel.size}u;`);
-  wb.emit(`var acc : f32 = ${constToWgsl(re.dtype, re.identity)};`);
-  wb.emit(`if (rok) { for (var r = lane; r < ${re.size}u; r += ${L}u) { acc = ${op("acc", "dcpRx(i32(rrow), i32(r))")}; } }`);
-  wb.emit("red[li] = acc;", "workgroupBarrier();");
+  const parts = Array.from({ length: unroll }, (_, i) => `acc${i}`);
+  for (const p of parts) wb.emit(`var ${p} : ${ty} = ${constToWgsl(re.dtype, re.identity)};`);
+  wb.emit("if (rok) {", wb.pushIndent, "var r = lane;");
+  if (unroll === 4) {
+    wb.emit(`for (; r + ${3 * L}u < ${re.size}u; r += ${4 * L}u) {`, wb.pushIndent);
+    parts.forEach((p, i) => wb.emit(`${p} = ${op(p, `dcpRx(i32(rrow), i32(r + ${i * L}u))`)};`));
+    wb.emit(wb.popIndent, "}");
+  }
+  wb.emit(`for (; r < ${re.size}u; r += ${L}u) { acc0 = ${op("acc0", "dcpRx(i32(rrow), i32(r))")}; }`, wb.popIndent, "}");
+  const acc = unroll === 4 ? op(op("acc0", "acc1"), op("acc2", "acc3")) : "acc0";
+  wb.emit(`red[li] = ${acc};`, "workgroupBarrier();");
   for (let s = L / 2; s >= 1; s /= 2) wb.emit(`if (lane < ${s}u) { red[li] = ${op("red[li]", `red[li + ${s}u]`)}; }`, "workgroupBarrier();");
-  wb.emit("if (rok && lane == 0u) { result[rrow] = dcpRe(i32(rrow), red[li]); }");
+  const value = "dcpRe(i32(rrow), red[li])";
+  wb.emit(`if (rok && lane == 0u) { result[rrow] = ${resultTy === dtypeToWgsl(ep.dtype) ? value : `${resultTy}(${value})`}; }`);
   wb.emit(wb.popIndent, "}");
   return { code: wb.toString(), numInputs: nargs, numOutputs: 1, hasUniform: false, passes: [{ grid: [gridX, gridY] }] };
 }
@@ -2255,6 +2612,8 @@ function pipelineSource(device, kernel) {
   if (dcpMm) return dcpTiledMatmulSource(device, kernel, dcpMm);
   const dcpRr = globalThis.__jaxRowReduce !== false && dcpRowReduceSpec(kernel);
   if (dcpRr) return dcpRowReduceSource(device, kernel, dcpRr);
+  const dcpSr = globalThis.__jaxSplitReduce !== false && dcpSplitReduceSpec(device, kernel);
+  if (dcpSr) return dcpRowReduceSource(device, kernel, dcpSr);
   const tune = tuneWebgpu(kernel);
   if (DEBUG >= 3) console.info(`kernel.exp: ${kernel.exp}
 tune.exp: ${tune.exp}`);
@@ -2457,7 +2816,7 @@ function dcpReplay(device, exe, bufs, ni, c) {
   if (c.ok === void 0) {
     const sh = exe.data.length === 1 ? exe.data[0] : null;
     const passes = sh ? sh.passes.filter(({ grid }) => prod(grid) > 0) : [];
-    c.ok = !!sh && !sh.clearOutputs && passes.length === 1 && bufs.length === sh.numInputs + sh.numOutputs &&
+    c.ok = !!sh && !sh.clearOutputs && !sh.readOnlyBuffer && passes.length === 1 && bufs.length === sh.numInputs + sh.numOutputs &&
       globalThis.__jaxBatchSubmit !== false && globalThis.__jaxBindGroupCache !== false && globalThis.__jaxReplayFast !== false;
     if (c.ok) {
       c.pipeline = sh.pipeline; c.grid = passes[0].grid; c.ubg = null; c.off = [0]; c.bb = null; c.bg = null;
@@ -2493,12 +2852,13 @@ function pipelineSubmit(device, exe, inputs, outputs) {
     const filteredPasses = shader.passes.filter(({ grid }) => prod(grid) > 0);
     if (filteredPasses.length === 0) continue;
     const slot = maybeAcquireTracingSlot(device);
-    const bindGroup = dcpBindGroup(device, pipeline, inputs, outputs) || device.createBindGroup({
+    const boundOutputs = shader.readOnlyBuffer ? [...outputs, shader.readOnlyBuffer] : outputs;
+    const bindGroup = dcpBindGroup(device, pipeline, inputs, boundOutputs) || device.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
       entries: [...inputs.map((buffer, i) => ({
         binding: i,
         resource: { buffer }
-      })), ...outputs.map((buffer, i) => ({
+      })), ...boundOutputs.map((buffer, i) => ({
         binding: inputs.length + i,
         resource: { buffer }
       }))]
@@ -2692,19 +3052,21 @@ fn inf() -> f32 { let bits = 0x7f800000u; return bitcast<f32>(bits); }
     WgslExpCodegen = class {
       wb;
       args;
+      prefix;
       #gensymCount = 0;
       #references = /* @__PURE__ */ new Map();
       #seen = /* @__PURE__ */ new Set();
       #context = /* @__PURE__ */ new Map();
-      constructor(wb, args) {
+      constructor(wb, args, prefix = "alu") {
         this.wb = wb;
         this.args = args;
+        this.prefix = prefix;
       }
       #gensym() {
-        return `alu${this.#gensymCount++}`;
+        return `${this.prefix}${this.#gensymCount++}`;
       }
       #isGensym(text) {
-        return text.match(/^alu[0-9]+$/);
+        return text.startsWith(this.prefix) && /^[0-9]+$/.test(text.slice(this.prefix.length));
       }
       /**
       * Count references for an expression.
@@ -2744,7 +3106,14 @@ fn inf() -> f32 { let bits = 0x7f800000u; return bitcast<f32>(bits); }
           else if (op === "Sub") source = `(${a} - ${b})`;
           else if (op === "Mul") if (dtype === "bool") source = `(${a} && ${b})`;
           else source = `(${a} * ${b})`;
-          else if (op === "Idiv") source = isFloatDtype(dtype) ? `trunc(${a} / ${b})` : `(${a} / ${b})`;
+          else if ((op === "Idiv" || op === "Mod") && dtype === "int32" &&
+            globalThis.__jaxUnsignedIndex !== false && src[1].op === "Const" && src[1].arg > 0 &&
+            src[0].min >= 0 && src[0].max <= 2147483647) {
+            const divisor = src[1].arg;
+            const pow2 = (divisor & (divisor - 1)) === 0;
+            if (op === "Idiv") source = pow2 ? `i32(u32(${a}) >> ${Math.log2(divisor)}u)` : `i32(u32(${a}) / ${divisor}u)`;
+            else source = pow2 ? `i32(u32(${a}) & ${divisor - 1}u)` : `i32(u32(${a}) % ${divisor}u)`;
+          } else if (op === "Idiv") source = isFloatDtype(dtype) ? `trunc(${a} / ${b})` : `(${a} / ${b})`;
           else if (op === "Mod") source = `(${a} % ${b})`;
           else if (op === "Min") if (dtype === "bool") source = `(${a} && ${b})`;
           else source = `min(${strip1(a)}, ${strip1(b)})`;
@@ -3182,15 +3551,16 @@ fn inf() -> f32 { let bits = 0x7f800000u; return bitcast<f32>(bits); }
         this.inProgress = /* @__PURE__ */ new Map();
       }
       #getLayout(shader) {
-        if (shader.numInputs + shader.numOutputs > this.device.limits.maxStorageBuffersPerShaderStage) {
-          const actual = shader.numInputs + shader.numOutputs;
+        const buffers = shader.numInputs + shader.numOutputs + Number(!!shader.readOnlyBuffer);
+        if (buffers > this.device.limits.maxStorageBuffersPerShaderStage) {
+          const actual = buffers;
           const max2 = this.device.limits.maxStorageBuffersPerShaderStage;
           throw new Error(`Too many buffers (${actual}) for WebGPU pipeline (max: ${max2})`);
         }
-        const bindGroupLayouts = [this.device.createBindGroupLayout({ entries: range(shader.numInputs + shader.numOutputs).map((i) => ({
+        const bindGroupLayouts = [this.device.createBindGroupLayout({ entries: range(buffers).map((i) => ({
           binding: i,
           visibility: GPUShaderStage.COMPUTE,
-          buffer: { type: i < shader.numInputs ? "read-only-storage" : "storage" }
+          buffer: { type: i < shader.numInputs || i >= shader.numInputs + shader.numOutputs ? "read-only-storage" : "storage" }
         })) })];
         if (shader.hasUniform) bindGroupLayouts.push(this.device.createBindGroupLayout({ entries: [{
           binding: 0,
@@ -12121,6 +12491,18 @@ function splitGraphDataflow(backend, jaxpr) {
     }
     materializedProducers.add(current);
   };
+  /* conv-window-reuse: a conv whose windows overlap (a tap stride smaller than the dilated kernel) reads each
+   * input element for several outputs, as a broadcast input does, but reductionInputHasReuse only sees size-1
+   * axes. Fused, an expensive input (a gather, an interpolation) is recomputed once per tap. JAX_CONV_REUSE=all:
+   * every such conv input is computed once; short (the default): only when the reduction is at most 16 terms,
+   * where the kernel is a plain loop rather than a tiled one; 0: off. */
+  const dcpConvWindowReuse = (eqn, rhsShape) => {
+    const mode = String(globalThis.__jaxConvReuse ?? (typeof process !== "undefined" && process.env?.JAX_CONV_REUSE) ?? "short") || "short";
+    if (eqn.primitive !== "conv" || mode === "0") return false;
+    const p = eqn.params, ks = eqn.inputs[1].aval.shape.slice(p.vmapDims + 2);
+    const overlap = ks.some((k, d) => (k - 1) * (p.rhsDilation[d] ?? 1) + 1 > (p.strides[d] ?? 1));
+    return overlap && (mode === "all" || rhsShape[rhsShape.length - 1] <= 16);
+  };
   for (const eqn of jaxpr.eqns) {
     let inputShapes = null;
     if (eqn.primitive === "dot") inputShapes = [eqn.inputs[0].aval.shape, eqn.inputs[1].aval.shape];
@@ -12130,7 +12512,7 @@ function splitGraphDataflow(backend, jaxpr) {
     }
     if (!inputShapes) continue;
     const promoted = generalBroadcast(inputShapes[0], inputShapes[1]);
-    for (const [i, input] of eqn.inputs.entries()) if (input instanceof Var && reductionInputHasReuse(inputShapes[i], promoted)) markNonViewProducer(input);
+    for (const [i, input] of eqn.inputs.entries()) if (input instanceof Var && (reductionInputHasReuse(inputShapes[i], promoted) || i === 0 && dcpConvWindowReuse(eqn, inputShapes[1]))) markNonViewProducer(input);
   }
   const dcpViewOfInput = (eqn) => {
     for (let e = eqn; ; ) {

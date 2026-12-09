@@ -36,21 +36,21 @@
 </style>
 </head>
 <body>
-<p class="kicker">CanDIAPL case study · novamac on DCP · parity status · 8 December 2026</p>
+<p class="kicker">CanDIAPL case study · novamac on DCP · parity status · 9 December 2026</p>
 <h1>novamac on WebGPU: the same science as JAX, down to the last digits</h1>
 <p class="dek">Remaining differences between the JavaScript/WebGPU port and JAX/XLA, their causes, and what has been done about each. Reference: JAX 0.12.1 on CPU, one pinned T4 VM type (g4dn.xlarge).</p>
 
 <div class="summary">
   <div class="stat"><b>12 / 12</b><span>WebGPU chains whose accept/reject decisions match JAX (32 px, seeds 1 to 6)</span></div>
   <div class="stat"><b>1e-5</b><span>largest final-position difference, as a fraction of each chain's posterior spread</span></div>
-  <div class="stat"><b>2e-6</b><span>relative difference in final log density at 128 px</span></div>
-  <div class="stat"><b>3 / 3</b><span>identical repeat runs on the same GPU at 32 and 128 px (since jax-js 0.1.40)</span></div>
+  <div class="stat"><b>1 / 2</b><span>128 px chains equal to JAX to the printed digit; the other is 2 float32 steps off at 4.4e6</span></div>
+  <div class="stat"><b>17%</b><span>faster at 128 px with 0.6 GB less memory (jax-js 0.1.43), every run identical</span></div>
 </div>
 
 <div class="assess">
 <h3>Assessment: does any of this affect the science?</h3>
 <p>No. Every remaining difference is at the level of float32 rounding, the same order as the differences between JAX on one machine and JAX on another. Against a float64 reference, the port's positions, prior and scores carry the same error as XLA's own. The posterior, which is the scientific result, is the same: final positions agree to within 1e-5 of the posterior spread, far below the Monte Carlo error of any estimate drawn from it.</p>
-<p>Two things are not rounding and were treated as bugs: the WebGPU run-to-run variation (fixed in 0.1.40) and the Apple GPU scatter failure (fix in 0.1.41). Near-tie decisions on long runs send a chain down a different path to the same posterior, as they would between two JAX machines; the energy-difference change proposed to novamac makes those decisions agree almost everywhere.</p>
+<p>Three things were not rounding and were treated as bugs, all now fixed: the WebGPU run-to-run variation (0.1.40), the Apple GPU scatter failure (0.1.41) and the GPU FFT's low-precision twiddles (0.1.43). Near-tie decisions on long runs send a chain down a different path to the same posterior, as they would between two JAX machines; the energy-difference change proposed to novamac makes those decisions agree almost everywhere.</p>
 </div>
 
 <div class="section">
@@ -58,6 +58,8 @@
 <table>
 <tr><th>Difference</th><th>Was</th><th>Cause</th><th>Fix</th></tr>
 <tr><td>Run-to-run variation (WebGPU)</td><td class="num">3 values for one chain</td><td>Float scatter-add used atomic adds: the order followed GPU thread scheduling</td><td>Deterministic scatter-add in XLA's sequential order (jax-js 0.1.40; upstream PR #274)</td></tr>
+<tr><td>Apple GPUs: one scatter computed nothing (bug)</td><td class="num">wrong results on Macs</td><td>0.1.40's scatter-add needed 11 storage buffers; Metal allows 10</td><td>8 buffers and a fallback (jax-js 0.1.41, 0.1.42); regression test at the device limit and at 8</td></tr>
+<tr><td>FFT on WebGPU</td><td class="num">21 to 204 ε</td><td>Twiddle factors from the GPU's low-precision sin/cos</td><td>Float64-rounded twiddle table and unrolled butterflies by community contributor jbemmel: 3 to 12 ε; with his conv and reduction kernels, 17% faster and 0.6 GB less at 128 px (jax-js 0.1.43)</td></tr>
 <tr><td>pow (wasm)</td><td class="num">76.7% bit-exact</td><td>float32 formula; XLA uses libm</td><td>Computed in float64: 99.4% bit-exact, max 1 ULP</td></tr>
 <tr><td>Subnormal numbers (wasm)</td><td class="num">exp off 8.4M ULP</td><td>XLA flushes subnormals to zero</td><td>Flushed the same way: 1 ULP</td></tr>
 <tr><td>FFT (wasm)</td><td class="num">1.8 to 2.2 ε</td><td>Different algorithm and order</td><td>XLA's DUCC FFT reproduced bit for bit</td></tr>
@@ -71,7 +73,6 @@
 <h2><span class="pill inhand">Open, fix in hand</span> Being shipped or proposed</h2>
 <table>
 <tr><th>Difference</th><th>Size</th><th>Cause</th><th>Status</th></tr>
-<tr><td>Apple GPUs: one scatter computes nothing (a bug, not parity)</td><td class="num">wrong results on Macs</td><td>0.1.40's scatter-add needs 11 storage buffers; Metal allows 10</td><td>jax-js 0.1.41: 7 buffers plus a fallback; checked on Metal, T4 checks pending, then publish. PR #274 checked for the same flaw</td></tr>
 <tr><td>Near-tie accept decisions</td><td class="num">wasm: 7 of 12 chains part</td><td>Accept test subtracts two float32 totals near 2.2e5, which resolve only 1/64 nat</td><td>Totals kept as float32 pairs: wasm 5/12 to 11/12 matching, posterior unchanged, +8% in JAX. Proposed upstream: novamac issue #2</td></tr>
 </table>
 </div>
@@ -81,9 +82,8 @@
 <table>
 <tr><th>Difference</th><th>Size</th><th>Cause</th><th>Status</th></tr>
 <tr><td>GPU compilers relax maths</td><td class="num">~70% of a*b+c plain</td><td>Metal and Vulkan fuse multiply-adds and reorder sums</td><td>Integer barriers where exactness is needed; a strict-math mode belongs in Dawn (draft)</td></tr>
-<tr><td>FFT</td><td class="num">up to 5.3 ε</td><td>jax-js's own FFT on the GPU</td><td>Exact version exists; +60% memory at 32 px, 2x at 128 px, no visible gain; off by default</td></tr>
-<tr><td>Division, sqrt</td><td class="num">0.6 to 0.8 ε</td><td>GPU divides by a reciprocal; vendor sqrt</td><td>Exact GPU versions possible at a speed cost; not built</td></tr>
-<tr><td>exp, pow</td><td class="num">0.2 to 0.3 ε</td><td>Vendor built-ins, not XLA's formulas</td><td>XLA's formulas could go into the shaders; not built</td></tr>
+<tr><td>Division, sqrt</td><td class="num">0.6 to 0.9 ε</td><td>GPU divides by a reciprocal; vendor sqrt</td><td>Exact GPU versions possible at a speed cost; not built</td></tr>
+<tr><td>exp, pow</td><td class="num">0.3 to 0.4 ε</td><td>Vendor built-ins, not XLA's formulas</td><td>XLA's formulas could go into the shaders; not built</td></tr>
 <tr><td>Summation order</td><td class="num">small</td><td>GPU workgroup trees vs XLA's lane order</td><td>XLA's sum rules apply on wasm only</td></tr>
 </table>
 </div>

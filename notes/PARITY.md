@@ -496,3 +496,21 @@ With two timings per mode and substantial run-to-run variation, the warmed
 improvement is provisional and the fresh-process effect is inconclusive.
 Final positions were byte-identical and the recorded log-density, step-size,
 curvature-probe, and re-noise summaries matched across all eight runs.
+- 2026-12-09. jax-js 0.1.42 published after an idle-T4 check (novamac-dcp 0.1.1 launcher): 128 px 3/3 identical,
+  102-110 s / 3.9-4.2 GB (0.1.40 101-102 s / 3.6-3.8 GB, 0.1.41 105-106 s / 4.0 GB, same results); 32 px 3/3,
+  65 s / 2.4-2.5 GB.
+- 2026-12-09. jbemmel's PRs #1 and #2 (WebGPU conv window reuse; tiled convs, split reductions, unsigned
+  indexing, unrolled FFT with float64-rounded twiddles). Repro: pinned T4 (g4dn.xlarge), both PRs applied to
+  0.1.42, recordings seeds 1-6 at 32 px and seed 1 at 128 px with REPLAY_EQN (notes/par/jbemmel/, evalpr.sh).
+  Result: confirmed on every check. FFT per op vs XLA 21.4 -> 3.0 eps (32 px), 203.9 -> 12.4 (128 px), other ops
+  unchanged (<= 0.9); seeds 1-6 12/12 equal Python with and without; 128 px vs Python chain 2 4372651.0 ->
+  4372652.0 (= Python), positions 3.1e-4 -> 9.2e-5 of the spread; launcher path 3/3 identical, 128 px 86-88 s /
+  3.2-3.6 GB vs 102-110 s / 3.9-4.2 GB, 32 px 61-62 s vs 65 s. His FFT beat the twiddle table drafted in
+  dcp-packages be97a4d (vs float64 DFT: n=69 1.8 vs 3.0 eps, 0.63 vs 0.79 ms), which was dropped. Each switch
+  off alone stays within a print digit of Python; single-run timings moved with run order, so no per-switch
+  attribution. Merged into main; ported unchanged to dcp-packages jbemmel.patches.json; published as jax-js
+  0.1.43 after the same check on the exact file (md5 7316375f): 128 px 3/3 [698377.125, 628927] 86-88 s,
+  32 px 3/3 [98747.3046875, 91698.671875] 61-62 s; scatter-limits ok at 16 and 8; FFT on the T4 1.0-1.9 eps.
+- VM: i-0d187e024b8bc993b g4dn.xlarge, SG sg-0746f02c663e7059e, up 2026-12-09 00:49 UTC for the 0.1.42, PR and
+  0.1.43 checks; terminated with its SG ~2026-12-09 21:55 UTC (confirmed), including time idle during a
+  rate-limit stop.

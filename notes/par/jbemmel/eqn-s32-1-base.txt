@@ -1,0 +1,61 @@
+make_log_parts_lambda on webgpu (accurate math): each equation alone, XLA's inputs forced; max error in float32 eps of the output scale
+  fft                        3 eqns,     3 not exact, max      21.4, mean 11.83
+  conv_general_dilated       3 eqns,     3 not exact, max       0.9, mean 0.53
+  div                       54 eqns,    17 not exact, max       0.8, mean 0.18
+  reduce_sum                 3 eqns,     1 not exact, max       0.7, mean 0.23
+  sqrt                      10 eqns,     2 not exact, max       0.6, mean 0.11
+  mul                       70 eqns,     1 not exact, max       0.5, mean 0.01
+  exp                        8 eqns,     1 not exact, max       0.4, mean 0.05
+  pow                        4 eqns,     2 not exact, max       0.3, mean 0.15
+  slice                     75 eqns,     0 not exact, max       0.0, mean 0.00
+  reshape                   81 eqns,     0 not exact, max       0.0, mean 0.00
+  add                      104 eqns,     0 not exact, max       0.0, mean 0.00
+  max                        7 eqns,     0 not exact, max       0.0, mean 0.00
+  min                        7 eqns,     0 not exact, max       0.0, mean 0.00
+  stop_gradient              7 eqns,     0 not exact, max       0.0, mean 0.00
+  sub                       65 eqns,     0 not exact, max       0.0, mean 0.00
+  concatenate               23 eqns,     0 not exact, max       0.0, mean 0.00
+  broadcast_in_dim         148 eqns,     0 not exact, max       0.0, mean 0.00
+  stack                      7 eqns,     0 not exact, max       0.0, mean 0.00
+  squeeze                   43 eqns,     0 not exact, max       0.0, mean 0.00
+  abs                        6 eqns,     0 not exact, max       0.0, mean 0.00
+  gt                         8 eqns,     0 not exact, max       0.0, mean 0.00
+  select_n                  74 eqns,     0 not exact, max       0.0, mean 0.00
+  eq                        29 eqns,     0 not exact, max       0.0, mean 0.00
+  convert_element_type      38 eqns,     0 not exact, max       0.0, mean 0.00
+  unstack                    8 eqns,     0 not exact, max       0.0, mean 0.00
+  scatter-add               24 eqns,     0 not exact, max       0.0, mean 0.00
+  log                        4 eqns,     0 not exact, max       0.0, mean 0.00
+  iota                      10 eqns,     0 not exact, max       0.0, mean 0.00
+  dot_general                2 eqns,     0 not exact, max       0.0, mean 0.00
+  neg                        3 eqns,     0 not exact, max       0.0, mean 0.00
+  sin                        3 eqns,     0 not exact, max       0.0, mean 0.00
+  cos                        3 eqns,     0 not exact, max       0.0, mean 0.00
+  transpose                 45 eqns,     0 not exact, max       0.0, mean 0.00
+  ge                         4 eqns,     0 not exact, max       0.0, mean 0.00
+  le                         4 eqns,     0 not exact, max       0.0, mean 0.00
+  and                        8 eqns,     0 not exact, max       0.0, mean 0.00
+  floor                      4 eqns,     0 not exact, max       0.0, mean 0.00
+  lt                        21 eqns,     0 not exact, max       0.0, mean 0.00
+  gather                     9 eqns,     0 not exact, max       0.0, mean 0.00
+  integer_pow               19 eqns,     0 not exact, max       0.0, mean 0.00
+  atan2                      2 eqns,     0 not exact, max       0.0, mean 0.00
+  rem                        2 eqns,     0 not exact, max       0.0, mean 0.00
+  ne                        20 eqns,     0 not exact, max       0.0, mean 0.00
+  pad                        3 eqns,     0 not exact, max       0.0, mean 0.00
+  lu                         1 eqns,     0 not exact, max       0.0, mean 0.00
+  triangular_solve           2 eqns,     0 not exact, max       0.0, mean 0.00
+  or                         8 eqns,     0 not exact, max       0.0, mean 0.00
+worst equations:
+  #504 fft [8,40,21]: 21.4
+  #506 fft [8,40,21]: 8.1
+  #509 fft [8,40,40]: 6.0
+  #859 conv_general_dilated [8,1,32,32]: 0.9
+  #224 div [8,40,40]: 0.8
+  #457 div [8,20,20]: 0.8
+  #664 div [8,20,20]: 0.8
+  #222 div [8,40,40]: 0.8
+  #502 div [8,9,9]: 0.7
+  #709 div [8,9,9]: 0.7
+  #1084 reduce_sum []: 0.7
+  #484 div [8,20,20]: 0.7

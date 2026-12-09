@@ -38,8 +38,8 @@ Not a bug, classified: seed 1 chain 2 parting on wasm is one accept decision at 
 Measured op by op (XLA's inputs forced), kernel by kernel and end to end, one switch at a time
 (PARITY.md, notes/par/breakdown/):
 1. **FFT twiddles:** the one real outlier. jax-js computed each twiddle with GPU cos/sin under relaxed
-   precision: 21 eps at 32 px, 204 eps at 128 px (other ops <= 0.9 eps). Fixed with a float64-rounded table
-   per FFT size (n=136: 11.1 -> 1.9 eps, n=69: 30.2 -> 3.0, no time cost); ships in the next jax-js.
+   precision: 21 eps at 32 px, 204 eps at 128 px (other ops <= 0.9 eps). Fixed in jax-js 0.1.43 by jbemmel's
+   unrolled FFT with float64-rounded twiddles (novamac-dcp PR #2): 3.0 eps at 32 px, 12.4 at 128 px.
 2. **The 128 px "gap" is float32 resolution:** totals near 4.4e6 have a spacing of 0.5 nat; js and Python
    differ by 2 of those, positions by 2e-5 to 3e-4 of the spread. No switch changes the final answer.
 3. **Not worth it on WebGPU:** the exact DUCC FFT (3x time, 3.3x memory, same final answer), the contraction
@@ -59,15 +59,15 @@ Measured op by op (XLA's inputs forced), kernel by kernel and end to end, one sw
    chain 2) still flips: the remaining noise is per-term and in the leapfrog gradients, not the sums.
    Proposal + patch for Connor: notes/upstream-drafts/novamac-log-alpha.md and novamac-dd-energy.patch.
    Filed 2026-12-08 as https://github.com/ConnorStoneAstro/novamac/issues/2 (Dan chose a GitHub issue).
-2. **WebGPU error breakdown:** done (above). Next jax-js: the FFT twiddle table.
+2. **WebGPU error breakdown:** done (above). jbemmel's PRs #1 and #2 merged and shipped in jax-js 0.1.43:
+   FFT fixed, 128 px 17% faster (86-88 s vs 102-110 s) with less memory (3.2-3.6 vs 3.9-4.2 GB), seeds 12/12.
 3. **TFLOPS measurement (approved):** WebGPU timestamp queries + FP32 op count from the generated
    shaders, as a LinkedIn commenter did (23.53e12 ops at 128 px, 0.275 TFLOPS on a Quadro T1000).
 
 ## Packages and upstream
 
-- jax-js on DCP: 0.1.41 (scatter-det within Apple's 10-storage-buffer limit; 0.1.40 gave wrong results on
-  Macs for one scatter shape). 0.1.42 (same, without 0.1.41's 16% time cost) is being checked. The launcher loads jax-js unpinned, so each new
-  version is live immediately; every publish is preceded by a 3-run check with the live novamac package.
+- jax-js on DCP: 0.1.43 (jbemmel's WebGPU kernels and FFT; 0.1.41-0.1.42 fixed scatter-det on Apple GPUs).
+  The launcher loads jax-js unpinned; each publish follows a 3-run check with the live novamac package.
 - novamac-dcp on DCP: 0.1.1 (live). 0.1.2 not published: e640f00 only adds off-by-default debug hooks.
 - Upstream jax-js PRs: merged #263, #264, #268, #269, #271; open #266, #270, #274 (deterministic
   scatter-add, CI green); closed #265, #267.

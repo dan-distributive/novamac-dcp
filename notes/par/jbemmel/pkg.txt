@@ -1,0 +1,8 @@
+pr12 + novamac 0.1.1, 32 7 3 run 1: logdensity [98747.3046875,91698.671875] positions 6 75.2 s rss 2.51 GB
+pr12 + novamac 0.1.1, 32 7 3 run 2: logdensity [98747.3046875,91698.671875] positions 6 61.9 s rss 2.46 GB
+pr12 + novamac 0.1.1, 32 7 3 run 3: logdensity [98747.3046875,91698.671875] positions 6 60.8 s rss 2.47 GB
+pr12 + novamac 0.1.1, 128 2 3 run 1: logdensity [698377.125,628927] positions 6 104.5 s rss 3.29 GB
+pr12 + novamac 0.1.1, 128 2 3 run 2: logdensity [698377.125,628927] positions 6 86.9 s rss 3.54 GB
+pr12 + novamac 0.1.1, 128 2 3 run 3: logdensity [698377.125,628927] positions 6 87.1 s rss 3.51 GB
+limit adapter (device 16): 0 failed, 0 WebGPU errors
+limit 8 (device 8): 0 failed, 0 WebGPU errors

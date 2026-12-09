@@ -1,0 +1,40 @@
+[loop] chain 0 after the first trial step at t=0.667: log likelihood -6485.36, log prior 15.9758
+[loop] initial step sizes [0.400 0.400], non-scene [3.20 3.20]
+[loop] step 8/80 t=0.667 [warmup] 4.3 s | acc [0.125 0.00] | eps [0.0400 0.0400] | logp [-5.52e+3 -7.50e+3] | nuis acc [0.00 0.00] eps [0.320 0.320]
+[loop] re-noise proposal at step 16 (t=0.667): accepted [0.00 0.00]
+[loop] step 16/80 t=0.667 [warmup] 1.1 s | acc [0.998 1.00] | eps [0.0720 0.0720] | logp [-5.44e+3 -6.17e+3] | nuis acc [1.00 1.00] eps [0.576 0.576]
+[loop] released sky at step 16 (t=0.646, ratio 220)
+[loop] released alignment at step 16 (t=0.646, ratio 0.00611)
+[loop] released ps_flux at step 16 (t=0.646, ratio 0.000570)
+[loop] released ps_center at step 16 (t=0.646, ratio 0.0000814)
+[loop] mass matrix and Jacobian diagonal refreshed at step 16: diag(JJ^T) median 0.0135 -> 0.0252
+[loop] step 24/80 t=0.500 [anneal] 2.8 s | acc [1.00 1.00] | eps [0.101 0.101] | logp [-4.50e+3 -5.18e+3] | nuis acc [0.897 0.377] eps [0.680 0.0378] | gibbs acc [1.00 1.00]
+[loop] released psf at step 24 (t=0.479, ratio 0.402)
+[loop] re-noise proposal at step 32 (t=0.333): accepted [0.00 0.00]
+[loop] step 32/80 t=0.333 [anneal] 1.1 s | acc [0.976 0.979] | eps [0.141 0.141] | logp [-2.90e+3 -3.04e+3] | nuis acc [0.0544 0.505] eps [0.0612 0.00340] | gibbs acc [1.00 1.00]
+[loop] step 40/80 t=0.167 [anneal] 1.1 s | acc [0.975 0.989] | eps [0.198 0.198] | logp [1.66e+4 1.55e+4] | nuis acc [0.646 0.999] eps [0.0612 0.00612] | gibbs acc [1.00 1.00]
+[loop] step 48/80 t=0.000 [anneal] 1.2 s | acc [0.974 0.986] | eps [0.277 0.277] | logp [2.15e+5 2.06e+5] | nuis acc [0.999 0.999] eps [0.110 0.0110] | gibbs acc [1.00 1.00]
+[loop] hold starts: step size x0.8 -> [0.221 0.221]
+[loop] step 56/80 t=0.000 [hold] 1.2 s | acc [1.00 1.00] | eps [0.310 0.310] | logp [2.18e+5 2.08e+5] | nuis acc [0.851 1.00] eps [0.159 0.0159] | gibbs acc [1.00 1.00]
+[loop] step sizes frozen at step 64: [0.266 0.266]
+[loop] step 64/80 t=0.000 [hold] 1.0 s | acc [1.00 1.00] | eps [0.266 0.266] | logp [2.22e+5 2.13e+5] | nuis acc [0.818 0.999] eps [0.123 0.0123] | gibbs acc [1.00 1.00]
+[loop] step 72/80 t=0.000 [hold] 1.0 s | acc [1.00 1.00] | eps [0.266 0.266] | logp [2.25e+5 2.16e+5] | nuis acc [0.606 0.251] eps [0.123 0.0123] | gibbs acc [1.00 1.00]
+[loop] step 80/80 t=0.000 [hold] 1.0 s | acc [1.00 1.00] | eps [0.266 0.266] | logp [2.27e+5 2.19e+5] | nuis acc [0.339 0.375] eps [0.123 0.0123] | gibbs acc [1.00 1.00]
+
+chunk loop on jax-js/webgpu (segmented): 39.7 s
+  make_chunk_runner_single_chain             6 calls      9.9 s  (first 8.9 s)
+  make_chunk_runner_single_chain_1           6 calls      9.6 s  (first 4.3 s)
+  make_chunk_runner_single_chain_2           4 calls      6.1 s  (first 2.7 s)
+  make_block_curvature_fn_hvp_diag_1         2 calls      4.4 s  (first 4.3 s)
+  make_linear_gibbs_fn_single                8 calls      3.0 s  (first 2.2 s)
+  make_renoise_fn_single                     2 calls      1.3 s  (first 1.2 s)
+  make_score_fn_single                      10 calls      1.1 s  (first 0.8 s)
+  make_block_curvature_fn_hvp_diag_5         8 calls      1.0 s  (first 0.5 s)
+  make_block_curvature_fn_hvp_diag_2         4 calls      0.9 s  (first 0.6 s)
+  make_block_curvature_fn_hvp_diag_4         4 calls      0.7 s  (first 0.5 s)
+  make_block_curvature_fn_hvp_diag_3         2 calls      0.6 s  (first 0.5 s)
+  sample_lambda_1                            7 calls      0.5 s  (first 0.4 s)
+  build_jj                                   1 calls      0.1 s  (first 0.1 s)
+final log density per chain: js 227330.8 218518.4  python 227330.8 218518.4
+final positions vs python, max |diff| / spread per chain: 5.1e-6 3.1e-6
+rss 1730828 kB

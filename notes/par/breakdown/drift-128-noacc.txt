@@ -1,0 +1,66 @@
+
+forced inputs on webgpu: every recorded call from the loop start, float32 ULPs vs Python
+make_chunk_runner_single_chain (5 calls)
+  out0                   164510 values  98.2% exact | ULP median 0 p99 32 max 2048 | scaled eps median 0.00 p99 10.1 max 221.6
+  accept_prob                10 values 100.0% exact | ULP median 0 p99 0 max 0 | scaled eps median 0.00 p99 0.0 max 0.0
+  accept_prob_nuis           10 values 100.0% exact | ULP median 0 p99 0 max 0 | scaled eps median 0.00 p99 0.0 max 0.0
+  divergent              discrete: 0/10 differ
+  divergent_nuis         discrete: 0/10 differ
+  log_alpha                  10 values   0.0% exact | ULP median 3010 p99 7977 max 7977 | scaled eps median 25.90 p99 4582.7 max 4582.7
+  log_alpha_nuis             10 values  30.0% exact | ULP median 48 p99 16384 max 16384 | scaled eps median 30.05 p99 9950.9 max 9950.9
+  logdensity                 10 values  10.0% exact | ULP median 2 p99 6 max 6 | scaled eps median 1.28 p99 3.5 max 3.5
+  loglik                     10 values  10.0% exact | ULP median 2 p99 6 max 6 | scaled eps median 1.28 p99 3.5 max 3.5
+  logprior                   10 values   0.0% exact | ULP median 24 p99 29 max 29 | scaled eps median 13.72 p99 16.5 max 16.5
+  predictor_rms              10 values  50.0% exact | ULP median 0 p99 1 max 1 | scaled eps median 0.00 p99 0.9 max 0.9
+sample_lambda_1 (7 calls)
+  out0                   229376 values  47.2% exact | ULP median 1 p99 3 max 10 | scaled eps median 0.00 p99 0.2 max 5.3
+make_chunk_runner_single_chain_1 (6 calls)
+  out0                   197412 values  99.3% exact | ULP median 0 p99 0 max 6144 | scaled eps median 0.00 p99 0.0 max 297.6
+  accept_prob                96 values 100.0% exact | ULP median 0 p99 0 max 0 | scaled eps median 0.00 p99 0.0 max 0.0
+  accept_prob_nuis           96 values  76.0% exact | ULP median 0 p99 260106 max 260106 | scaled eps median 0.00 p99 130053.0 max 130053.0
+  divergent              discrete: 0/96 differ
+  divergent_nuis         discrete: 0/96 differ
+  log_alpha                  96 values  53.1% exact | ULP median 0 p99 1065353216 max 1065353216 | scaled eps median 0.00 p99 1864135.1 max 1864135.1
+  log_alpha_nuis             96 values  39.6% exact | ULP median 1024 p99 1015021568 max 1015021568 | scaled eps median 518.62 p99 3355443.2 max 3355443.2
+  logdensity                 96 values   1.0% exact | ULP median 4 p99 8 max 8 | scaled eps median 3.80 p99 5.8 max 5.8
+  loglik                     96 values  44.8% exact | ULP median 1 p99 8 max 8 | scaled eps median 0.94 p99 4.6 max 4.6
+  logprior                   96 values   0.0% exact | ULP median 4 p99 32 max 32 | scaled eps median 3.84 p99 18.3 max 18.3
+  predictor_rms              96 values 100.0% exact | ULP median 0 p99 0 max 0 | scaled eps median 0.00 p99 0.0 max 0.0
+make_score_fn_single (10 calls)
+  out0                      140 values  14.3% exact | ULP median 8 p99 4278 max 4758 | scaled eps median 0.01 p99 1319.8 max 1513.5
+  out1                       20 values  25.0% exact | ULP median 3 p99 8 max 8 | scaled eps median 2.35 p99 4.6 max 4.6
+make_renoise_fn_single (2 calls)
+  out0                    65804 values 100.0% exact | ULP median 0 p99 0 max 0 | scaled eps median 0.00 p99 0.0 max 0.0
+  out1                   discrete: 0/4 differ
+  out2                        4 values   0.0% exact | ULP median 608 p99 1996 max 1996 | scaled eps median 599.43 p99 1042.3 max 1042.3
+  out3                        4 values  25.0% exact | ULP median 1 p99 4 max 4 | scaled eps median 0.85 p99 3.4 max 3.4
+  out4                       12 values   0.0% exact | ULP median 64 p99 1996 max 1996 | scaled eps median 27.73 p99 1042.2 max 1042.2
+make_block_curvature_fn_hvp_diag_1 (2 calls)
+  out0                    32902 values   1.1% exact | ULP median 35 p99 245 max 58496 | scaled eps median 0.00 p99 0.0 max 0.8
+make_block_curvature_fn_hvp_diag_2 (4 calls)
+  out0                    65804 values   0.7% exact | ULP median 95 p99 5933 max 2579617 | scaled eps median 0.00 p99 0.0 max 18.1
+make_block_curvature_fn_hvp_diag_3 (2 calls)
+  out0                    32902 values   0.2% exact | ULP median 59281716 p99 1775302657 max 1874744699 | scaled eps median 0.00 p99 0.0 max 296.3
+make_block_curvature_fn_hvp_diag_4 (4 calls)
+  out0                    65804 values   0.2% exact | ULP median 55918670 p99 1798387533 max 1904479264 | scaled eps median 0.00 p99 0.0 max 18.5
+build_jj (1 calls)
+  out0                   131072 values   0.7% exact | ULP median 54 p99 985 max 51150 | scaled eps median 0.07 p99 1.1 max 23.7
+make_chunk_runner_single_chain_2 (4 calls)
+  out0                   131608 values  98.9% exact | ULP median 0 p99 16 max 98304 | scaled eps median 0.00 p99 0.3 max 919.2
+  accept_prob                64 values  76.6% exact | ULP median 0 p99 312002 max 312002 | scaled eps median 0.00 p99 147154.5 max 147154.5
+  accept_prob_nuis           64 values  46.9% exact | ULP median 1 p99 260106 max 260106 | scaled eps median 0.00 p99 130053.0 max 130053.0
+  divergent              discrete: 0/64 differ
+  divergent_nuis         discrete: 0/64 differ
+  log_alpha                  64 values  31.3% exact | ULP median 32768 p99 4194304 max 4194304 | scaled eps median 765.87 p99 645277.5 max 645277.5
+  log_alpha_nuis             64 values  31.3% exact | ULP median 8192 p99 2021654528 max 2021654528 | scaled eps median 2444.95 p99 22836.5 max 22836.5
+  logdensity                 64 values  10.9% exact | ULP median 2 p99 88 max 88 | scaled eps median 0.98 p99 8.4 max 8.4
+  loglik                     64 values  34.4% exact | ULP median 1 p99 3 max 3 | scaled eps median 0.95 p99 2.4 max 2.4
+  logprior                   64 values   6.3% exact | ULP median 6 p99 18 max 18 | scaled eps median 0.81 p99 8.2 max 8.2
+  predictor_rms              64 values   7.8% exact | ULP median 4 p99 34 max 34 | scaled eps median 3.16 p99 25.1 max 25.1
+make_linear_gibbs_fn_single (8 calls)
+  out0                   263216 values  99.9% exact | ULP median 0 p99 0 max 36 | scaled eps median 0.00 p99 0.0 max 6.0
+  out1                       16 values 100.0% exact | ULP median 0 p99 0 max 0 | scaled eps median 0.00 p99 0.0 max 0.0
+  out2                      176 values   1.1% exact | ULP median 12 p99 34 max 36 | scaled eps median 0.04 p99 10.6 max 11.2
+  out3                     1936 values  91.1% exact | ULP median 0 p99 15 max 37 | scaled eps median 0.00 p99 5.7 max 21.7
+make_block_curvature_fn_hvp_diag_5 (8 calls)
+  out0                   131608 values   0.4% exact | ULP median 117 p99 6655 max 63408350 | scaled eps median 0.00 p99 0.0 max 255.9
